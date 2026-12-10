@@ -3,6 +3,8 @@
 **EGR 332 Structural Engineering I**\
 Wake Forest University | December 10, 2026
 
+**[Open the presentation](https://benzechman.github.io/egr332-digital-twin-tour/)** (runs in the browser; arrow keys to move, F for full screen)
+
 ## Overview
 
 Built my final presentation as a 3D tour in the browser that flies through a transmission line, a substation and an operations center. It shows how a utility builds a digital twin in four steps (LiDAR scan, tower sensors, transformer oil analyzers, and fiber in the top wire), with the New York Power Authority's iSOC in White Plains as the case study.
