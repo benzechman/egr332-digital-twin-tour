@@ -13,9 +13,9 @@ Built my final presentation as a 3D tour in the browser that flies through a tra
 - Built Line Twin, a simplified tower load model: at 90 mph wind and 0.5 in of ice, the worst member reaches 80% of capacity, and capacity is reached at 101 mph.
 - Retold NYPA's 2019 catch: the iSOC flagged rising ethylene in a transformer on March 29, and a spare went in on May 10 with no unplanned downtime.
 
-![The fiber slide: the top wire's fiber carries data back to the iSOC and senses ice span by span](images/fiber-slide.jpg)
+![All 12 slides of the tour, numbered in order](images/overview.jpg)
 
-*Slide 6: the fiber already inside the top wire carries the data home and senses every span.*
+*The whole tour, slides 1 to 12: the hook, what a twin is, the four steps that build it (scan, sense, equipment, connect), the iSOC, the 2019 catch, my Line Twin model, the payoff, and the limits.*
 
 ![Line Twin storm stage: tower members colored by share of capacity under wind and ice](images/line-twin-storm.jpg)
 
