@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cues: Digital Twins on the Power Grid</title>
+<style>
+  @font-face{font-family:"Fraunces";src:url("assets/fonts/Fraunces-600-latin.woff2") format("woff2");font-weight:600;font-display:block}
+  @font-face{font-family:"IBM Plex Sans";src:url("assets/fonts/IBMPlexSans-500-latin.woff2") format("woff2");font-weight:500;font-display:block}
+  @font-face{font-family:"IBM Plex Sans";src:url("assets/fonts/IBMPlexSans-700-latin.woff2") format("woff2");font-weight:700;font-display:block}
+  @font-face{font-family:"IBM Plex Mono";src:url("assets/fonts/IBMPlexMono-600-latin.woff2") format("woff2");font-weight:600;font-display:block}
+  :root{--sans:"IBM Plex Sans",system-ui,sans-serif;--serif:"Fraunces",Georgia,serif;--mono:"IBM Plex Mono",ui-monospace,monospace;
+    --ink:#F6F2EA;--dim:#D6CEC2;--mute:#A69E92;--twin:#F2A541;--gold:#F7DFA8;--bad:#E5534B;--rule:rgba(255,232,200,.14)}
+  html,body{margin:0;height:100%;background:#15120F;color:var(--ink);font-family:var(--sans)}
+  body{display:flex;flex-direction:column;padding:3.5vh 4vw;box-sizing:border-box;gap:2.2vh}
+  header{display:flex;align-items:baseline;gap:2vw;border-bottom:1px solid var(--rule);padding-bottom:1.6vh}
+  #num{font-family:var(--serif);font-weight:600;font-size:clamp(40px,7vh,90px);line-height:.9;color:var(--twin)}
+  #title{font-family:var(--serif);font-weight:600;font-size:clamp(28px,5vh,64px);line-height:1.05;flex:1}
+  .clock{margin-left:1.6vw;font-family:var(--mono);font-weight:600;text-align:right;line-height:1.1}
+  .clock b{display:block;font-size:clamp(26px,5vh,60px);color:var(--ink)}
+  .clock i{display:block;font-style:normal;font-family:var(--sans);font-size:clamp(12px,1.7vh,20px);letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
+  .clock.over b{color:var(--bad)}
+  #cues{list-style:none;margin:0;padding:0;flex:1;display:flex;flex-direction:column;gap:1.8vh;overflow:auto}
+  #cues li{font-size:clamp(22px,4.4vh,52px);line-height:1.2;font-weight:500;padding-left:1.4em;position:relative;color:var(--dim)}
+  #cues li::before{content:"";position:absolute;left:.3em;top:.5em;width:.42em;height:.42em;border-radius:50%;background:var(--twin)}
+  #cues li b{color:var(--ink);font-weight:700}
+  #cues li.act{color:var(--gold);font-family:var(--mono);font-weight:600;font-size:clamp(18px,3.3vh,38px)}
+  #cues li.act::before{background:var(--gold);border-radius:2px}
+  #cues li.hand{color:var(--twin);font-weight:700}
+  #cues li.hand::before{content:">";background:none;color:var(--twin);top:0;width:auto;height:auto;font-family:var(--mono)}
+  footer{display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--rule);padding-top:1.6vh;gap:2vw}
+  #next{font-size:clamp(18px,3vh,36px);color:var(--mute)} #next b{color:var(--ink);font-weight:700}
+  #sync{font-size:clamp(12px,1.6vh,18px);color:var(--mute);text-align:right}
+  #sync.on{color:#9BD08A}
+  #bar{display:flex;gap:6px;margin-top:.8vh} #bar span{flex:1;height:6px;border-radius:3px;background:rgba(255,232,200,.14)} #bar span.on{background:var(--twin)} #bar span.done{background:rgba(242,165,65,.45)}
+</style>
+</head>
+<body>
+<header><div id="num">1</div><div id="title"></div>
+  <div class="clock" id="slideClock"><i>This slide</i><b id="st">0:00</b></div>
+  <div class="clock"><i>Total</i><b id="tt">0:00</b></div></header>
+<ul id="cues"></ul>
+<div id="bar"></div>
+<footer><div id="next"></div><div id="sync">Waiting for the tour. Arrows also step here. R resets the clock.</div></footer>
+<script>
+// Each slide: title, rough time budget in seconds, cues. "!" starts a stage cue, ">" starts the handoff line.
+const CUES = [
+ {t:'Hook', s:25, c:['<b>Subways, hospitals, schools</b> run on power from <b>hundreds of miles</b> away',
+   'Towers take <b>heat, ice storms, high winds</b>',
+   'Ask: how do you know a tower is okay if <b>nobody climbed it in months</b>?',
+   '> Answer: a digital twin. Case study: <b>NYPA</b>']},
+ {t:'What is a twin', s:35, c:['! Right arrow steps 01 to 04',
+   '<b>Model kept matched by data</b>',
+   '01 real asset &nbsp; 02 digital model &nbsp; 03 data link &nbsp; 04 analytics',
+   'Red = stress, <b>base of the leg</b>',
+   '> Case study NYPA: twin built in <b>4 steps</b>']},
+ {t:'Scan', s:25, c:['Step 1: <b>shape</b>',
+   'LiDAR: <b>1/4 of lines</b> flown every year',
+   'Pulse out, <b>echo = distance</b>',
+   '<b>Danger trees</b> within <b>50 ft</b> flagged',
+   '> But a scan only shows the day it was flown']},
+ {t:'Sag monitor', s:35, c:['Step 2: <b>live</b>. LineVision, <b>230 kV</b>, up north',
+   'Bolted to tower, <b>never touches</b> the wire. LiDAR eye + EMF',
+   'Sag = <b>83 - 59 = 24 ft</b>',
+   'Hotter, more loaded wire <b>hangs lower</b>',
+   'Live rating: <b>up to 40% more</b>',
+   '> Step 3: equipment']},
+ {t:'Equipment (gas)', s:30, c:['Step 3: transformer = <b>steel tank of oil</b>',
+   'Heat or arcing breaks oil into <b>gases</b>',
+   'Analyzer <b>3x a day</b> (was 1 to 2x a year)',
+   '<b>Which gas = which fault</b>; <b>how fast it rises</b> = when to act',
+   '> But this data has to get back to one room']},
+ {t:'Fiber: old wire, new job', s:35, c:['Step 4: top wire, <b>fiber already inside</b>',
+   '1 <b>Carries data</b> (with microwave) back to the iSOC',
+   '2 <b>Senses the line</b>: light bounces back changed at ice or wind',
+   '3 Twin <b>marks the span</b>, down to the tower. 35+ mi, Gilboa to Fraser',
+   'Before: <b>patrols, helicopters</b>',
+   '> All of it lands in one room']},
+ {t:'iSOC', s:25, c:['<b>iSOC, White Plains</b>, opened <b>Dec 2017</b>',
+   '2021: <b>63,000+</b> points, <b>283</b> assets, <b>16</b> plants',
+   'Reading vs. <b>model of normal</b>, video wall',
+   '> In 2019 it paid off']},
+ {t:'2019 catch', s:35, c:['Gray band = <b>my illustration</b>, no earlier data',
+   '<b>Mar 29</b> flag. <b>Mar 30: 214 ppm</b>',
+   '<b>Apr 4: 312</b>. Lab agreed: hot spot <b>over 700 C</b>',
+   'Kept running, <b>watched</b>. <b>May 10</b> spare in',
+   '<b>No unplanned downtime</b>',
+   '> Next: my own twin']},
+ {t:'Line Twin portal', s:40, c:['! Space each stage. Esc comes back',
+   'My model, <b>my numbers</b>. Simplified load simulation',
+   'Industry: <b>Bentley PLS-TOWER</b> + <b>PLS-CADD</b>',
+   '01 storm: <b>90 mph</b> + <b>0.5 in ice</b>. Lower leg <b>80%</b>, capacity at <b>101</b>',
+   '02 monitor: hot wire, <b>32 ft sag</b>, <b>13 ft</b> to tree (&lt; 15)',
+   '03 drone checks both, crew gets <b>work order</b>']},
+ {t:'The payoff', s:35, c:['Inspections go <b>where the twin points</b>, not tower by tower',
+   'A <b>drone</b> photographs it; <b>no lineman climbs</b>',
+   '<b>$5M+</b> avoided, first ~5 months (CEO). Cost <b>~$7M</b>',
+   '<b>~300 mi</b> away watched from White Plains',
+   'Repairs move to <b>planned outages</b>']},
+ {t:'Where the twin stops', s:30, c:['01 <b>No live steel model</b> found. Sensors on every member <b>cost too much</b>',
+   '02 Sensors read <b>tilt, vibration, sag</b>. Engineer does the <b>forces</b>',
+   '03 <b>Scans get old</b>, storms, plan rescans',
+   '> Next: live steel model, <b>truss analysis + loads</b> from this class']},
+ {t:'Thank you', s:15, c:['That is how NYPA uses twins on its grid',
+   '<b>Thank you</b>. Questions?']},
+ {t:'Sources', s:0, c:['Only if asked. 16 sources.']}
+];
+const N = CUES.length, $ = id => document.getElementById(id);
+let cur = -1, slideT0 = Date.now(), talkT0 = null;
+CUES.forEach(() => $('bar').appendChild(document.createElement('span')));
+const fmt = ms => { const s = Math.max(0, Math.floor(ms/1000)); return Math.floor(s/60) + ':' + String(s%60).padStart(2,'0'); };
+function show(i){
+  i = Math.max(0, Math.min(N-1, i|0)); if (i === cur) return;
+  if (talkT0 === null && cur >= 0) talkT0 = slideT0;   // total starts when the talk first moves on
+  cur = i; slideT0 = Date.now();
+  const k = CUES[i];
+  $('num').textContent = i + 1; $('title').textContent = k.t;
+  $('cues').innerHTML = k.c.map(x => x[0] === '!' ? `<li class="act">${x.slice(1).trim()}</li>` : x[0] === '>' ? `<li class="hand">${x.slice(1).trim()}</li>` : `<li>${x}</li>`).join('');
+  $('next').innerHTML = i < N-1 ? 'Next: <b>' + (i+2) + '. ' + CUES[i+1].t + '</b>' : 'Last slide';
+  [...$('bar').children].forEach((b,j) => b.className = j === i ? 'on' : j < i ? 'done' : '');
+  tick();
+}
+function tick(){
+  const now = Date.now(), k = CUES[cur] || {s:0};
+  $('st').textContent = fmt(now - slideT0);
+  $('slideClock').classList.toggle('over', k.s > 0 && now - slideT0 > k.s*1000);
+  $('tt').textContent = fmt(talkT0 === null ? 0 : now - talkT0);
+}
+setInterval(tick, 250);
+function fromTour(m){
+  if (!m || typeof m.i !== 'number') return;
+  $('sync').textContent = 'Synced with the tour'; $('sync').className = 'on';
+  show(m.i);
+}
+// 1) BroadcastChannel, 2) storage events, 3) a slow localStorage poll (file:// pages in some browsers)
+let bc = null;
+try { bc = new BroadcastChannel('ez-tour'); bc.onmessage = e => fromTour(e.data); bc.postMessage({ask:1}); } catch(e){}
+addEventListener('storage', e => { if (e.key === 'ez-tour') try { fromTour(JSON.parse(e.newValue)); } catch(_){} });
+let lastRaw = null;
+function poll(){ try { const r = localStorage.getItem('ez-tour'); if (r && r !== lastRaw){ lastRaw = r; fromTour(JSON.parse(r)); } } catch(e){} }
+setInterval(poll, 700);
+poll(); if (cur < 0) show(0);
+// fallback: step this window by hand
+addEventListener('keydown', e => {
+  if (['ArrowRight','PageDown',' '].includes(e.key)){ e.preventDefault(); show(cur+1); }
+  else if (['ArrowLeft','PageUp'].includes(e.key)){ e.preventDefault(); show(cur-1); }
+  else if (e.key === 'Home') show(0);
+  else if (e.key === 'r' || e.key === 'R'){ talkT0 = Date.now(); slideT0 = Date.now(); tick(); }
+});
+</script>
+</body>
+</html>

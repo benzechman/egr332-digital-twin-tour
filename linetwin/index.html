@@ -1,0 +1,1359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Line Twin</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&family=IBM+Plex+Mono:wght@400;500&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: one big 3D stage on the left, a four-step presenter panel on the right, sensor strip under the stage.
+   Color carries meaning: warm = the real tower in the field, cool = the digital twin. */
+:root{
+  --mode:light;
+  --bg:#e6edf3; --panel:rgba(255,255,255,.56); --solid:#ffffff; --inner:rgba(255,255,255,.42); --edge:rgba(255,255,255,.8);
+  --shadow:0 14px 36px rgba(30,60,90,.13); --hl:inset 0 1px 0 rgba(255,255,255,.9),inset 0 -1px 0 rgba(255,255,255,.25);
+   --ink:#15212e; --muted:#586878; --line:#d2d9e0;
+  --twin:#0d7c8f; --real:#c4570c; --ok:#23804f; --bad:#cf2f2a; --u0:#a9b8c2;
+  --display:"Bricolage Grotesque","Avenir Next",system-ui,sans-serif;
+  --body:"Instrument Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --mode:dark; color-scheme:dark;
+    --bg:#0b1218; --panel:rgba(30,43,56,.5); --solid:#17212b; --inner:rgba(255,255,255,.06); --edge:rgba(255,255,255,.16);
+    --shadow:0 16px 44px rgba(0,0,0,.5); --hl:inset 0 1px 0 rgba(255,255,255,.2),inset 0 -1px 0 rgba(255,255,255,.04);
+     --ink:#e6edf3; --muted:#94a4b3; --line:#2b3846;
+    --twin:#45b9cc; --real:#f08a3c; --ok:#55c38a; --bad:#ff625c; --u0:#50626f;
+  }
+}
+:root[data-theme="dark"]{
+  --mode:dark; color-scheme:dark;
+  --bg:#0b1218; --panel:rgba(30,43,56,.5); --solid:#17212b; --inner:rgba(255,255,255,.06); --edge:rgba(255,255,255,.16);
+    --shadow:0 16px 44px rgba(0,0,0,.5); --hl:inset 0 1px 0 rgba(255,255,255,.2),inset 0 -1px 0 rgba(255,255,255,.04);
+     --ink:#e6edf3; --muted:#94a4b3; --line:#2b3846;
+  --twin:#45b9cc; --real:#f08a3c; --ok:#55c38a; --bad:#ff625c; --u0:#50626f;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:400 16px/1.5 var(--body)}
+h1,h2,h3{font-family:var(--display);font-weight:600;letter-spacing:.01em;text-wrap:balance;margin:0}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--twin);outline-offset:2px}
+.wrap{max-width:1720px;margin:0 auto;padding:16px 20px 40px}
+header{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px 24px;padding-bottom:14px}
+header h1{font-size:34px;line-height:1}
+header p{margin:4px 0 0;color:var(--muted);font-size:14px}
+nav{display:flex;gap:4px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:3px}
+nav a{padding:6px 14px;border-radius:6px;text-decoration:none;color:var(--muted);font-weight:500;font-size:14px}
+nav a[aria-current="page"]{background:var(--ink);color:var(--bg)}
+.view{display:none}
+.view.on{display:block}
+
+/* model view */
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 372px;gap:16px;align-items:start}
+.left{display:grid;gap:16px;min-width:0}
+.stage{position:relative;background:var(--panel);border:1px solid var(--line);border-radius:10px;height:clamp(560px,84vh,960px);overflow:hidden;touch-action:none;cursor:grab}
+.stage canvas{display:block;width:100%;height:100%}
+.hud{position:absolute;left:14px;bottom:12px;right:14px;display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;font-size:12.5px;color:var(--muted);pointer-events:none}
+.hud .ramp{width:130px;height:8px;border-radius:4px;background:linear-gradient(90deg,var(--u0),#1f8a9e 25%,#e09a1a 60%,#d0312d)}
+.hud span{display:inline-flex;align-items:center;gap:6px}
+.hud i{display:inline-block;width:9px;height:9px;border:2px solid var(--twin);background:var(--panel)}
+.tag{position:absolute;top:12px;left:14px;font:600 15px var(--display);letter-spacing:.06em;text-transform:uppercase;padding:3px 10px;border-radius:5px;color:#fff;background:var(--real)}
+.tag.twin{background:var(--twin)}
+.spin{position:absolute;top:10px;right:12px;font-size:13px;padding:5px 10px;border-radius:6px;border:1px solid var(--line);background:var(--panel);cursor:pointer}
+#tip{position:absolute;display:none;pointer-events:none;background:var(--ink);color:var(--bg);font-size:12.5px;line-height:1.4;padding:7px 10px;border-radius:6px;max-width:260px;z-index:3}
+#tip b{display:block}
+
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
+.steps{list-style:none;display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:0 0 14px;padding:0}
+.steps button{width:100%;border:1px solid var(--line);background:transparent;border-radius:7px;padding:7px 4px 6px;cursor:pointer;display:grid;gap:1px;justify-items:center;color:var(--muted)}
+.steps button b{font:600 20px/1 var(--display)}
+.steps button span{font-size:12px}
+.steps button[aria-selected="true"]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.body{display:none}
+.body.on{display:block}
+.body h2{font-size:27px;line-height:1.1;margin-bottom:8px}
+.body p{margin:0 0 12px;max-width:60ch}
+.btn{border:0;border-radius:7px;background:var(--twin);color:#fff;font-weight:600;padding:9px 16px;cursor:pointer}
+.btn.real{background:var(--real)}
+.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px}
+.stat{border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-width:0}
+.stat b{display:block;font:500 18px/1.2 var(--mono);font-variant-numeric:tabular-nums}
+.stat span{font-size:12px;color:var(--muted);line-height:1.3;display:block}
+.small{font-size:13px;color:var(--muted)}
+.shared{display:none;border-top:1px solid var(--line);margin-top:14px;padding-top:14px}
+.shared.on{display:block}
+.slider{display:grid;grid-template-columns:1fr auto;gap:2px 10px;margin-bottom:10px}
+.slider label{font-weight:500;font-size:14px}
+.slider output{font:500 15px var(--mono);font-variant-numeric:tabular-nums}
+.slider input{grid-column:1/-1;width:100%;accent-color:var(--twin)}
+fieldset{border:0;padding:0;margin:0 0 12px;display:grid;gap:6px}
+fieldset label{display:flex;gap:8px;align-items:flex-start;border:1px solid var(--line);border-radius:7px;padding:7px 10px;cursor:pointer;font-size:14.5px}
+fieldset input{accent-color:var(--real);margin-top:4px}
+.status{border-radius:8px;padding:10px 12px;margin:12px 0;font-size:14.5px;border:1px solid var(--line);border-left:5px solid var(--ok)}
+.status.bad{border-left-color:var(--bad)}
+.status.idle{border-left-color:var(--muted)}
+.status b{display:block}
+.patrol{display:none;margin-top:10px}
+.patrol.on{display:block}
+
+/* real-world photos */
+.right{display:grid;gap:16px;min-width:0}
+.rw h3{font-size:17px;letter-spacing:.06em;text-transform:uppercase;color:var(--real);margin-bottom:10px}
+.rwgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.ph{border:1px solid var(--line);border-radius:8px;overflow:hidden;background:transparent;padding:0;cursor:zoom-in;text-align:left;display:block}
+.ph img{width:100%;height:150px;object-fit:cover;display:block;background:#000}
+.ph span{display:block;padding:7px 9px 8px;font-size:12.5px;line-height:1.35;color:var(--ink)}
+#lb{position:fixed;inset:0;z-index:20;background:rgba(8,12,16,.92);display:grid;place-items:center;padding:20px;cursor:zoom-out}
+#lb[hidden]{display:none}
+#lb figure{display:grid;gap:10px;justify-items:center;max-width:min(1100px,100%);max-height:100%}
+#lb img{max-width:100%;max-height:calc(100vh - 150px);object-fit:contain;border-radius:6px;background:#fff}
+#lb figcaption{color:#eef2f5;font-size:16px;text-align:center;max-width:70ch}
+#lb small{display:block;color:#a9b6c2;font-size:12.5px;margin-top:4px}
+#lbX{position:absolute;top:14px;right:16px;color:#fff;border-color:#55626e}
+.credits{margin:0;padding-left:18px;font-size:14px;display:grid;gap:5px}
+.credits a{color:var(--twin)}
+
+/* sensor strip */
+.say{margin:0;font-size:19px;line-height:1.35;font-weight:500;padding:12px 16px;background:var(--panel);border:1px solid var(--line);border-left:5px solid var(--twin);border-radius:10px;text-wrap:pretty}
+.say>p:first-child{margin:0 0 12px}
+.guide{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between}
+.pips{list-style:none;display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;font-size:13px;font-weight:500}
+.pips li{padding:3px 11px;border-radius:99px;border:1.5px solid var(--line);color:var(--muted)}
+.pips li.done{background:var(--twin);border-color:var(--twin);color:#fff}
+.pips li.cur{border-color:var(--ink);color:var(--ink)}
+.btn.big{font-size:17px;padding:11px 22px}
+.say.bad{border-left-color:var(--bad)}
+.say.real{border-left-color:var(--real)}
+.try{background:color-mix(in srgb,var(--twin) 9%,transparent);border-radius:7px;padding:8px 11px}
+.point{border-left:3px solid var(--real);padding-left:11px}
+.dots{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;margin-bottom:12px}
+.dotrow{display:flex;flex-wrap:wrap;gap:6px}
+.dot{width:15px;height:15px;border-radius:50%;background:var(--ok)}
+.dot.bad{background:var(--bad)}
+.dot.off{background:var(--line)}
+.dot.hot{outline:2px solid var(--ink);outline-offset:2px}
+.probs{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:8px}
+.prob{border:1px solid var(--line);border-left:4px solid var(--bad);border-radius:7px;padding:8px 11px;display:grid;gap:4px}
+.prob b{font-size:14.5px;font-weight:600}
+.prob span{color:var(--muted);font:400 12.5px var(--mono)}
+.prob em{font-style:normal;color:var(--bad);font-weight:600;font-size:13px}
+.sev{height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+.sev i{display:block;height:100%;background:var(--bad)}
+.allok{border:1px solid var(--line);border-left:4px solid var(--ok);border-radius:7px;padding:10px 12px;font-weight:500}
+.sens h3{font-size:20px}
+.sens .head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 16px;align-items:baseline;margin-bottom:10px}
+.pill{font-size:13px;font-weight:600;padding:2px 10px;border-radius:99px;border:1.5px solid var(--ok);color:var(--ok)}
+.pill.bad{border-color:var(--bad);color:var(--bad)}
+.pill.idle{border-color:var(--muted);color:var(--muted)}
+.bars{display:grid;grid-template-columns:repeat(15,minmax(0,1fr));gap:4px;overflow-x:auto}
+.sen{display:grid;gap:4px;justify-items:center;min-width:38px;cursor:default}
+.track{position:relative;width:100%;height:72px;border-radius:4px;background:color-mix(in srgb,var(--line) 45%,transparent)}
+.track::before{content:"";position:absolute;left:0;right:0;top:33.33%;height:33.34%;background:color-mix(in srgb,var(--ok) 16%,transparent)}
+.track::after{content:"";position:absolute;left:0;right:0;top:50%;border-top:1px solid var(--muted)}
+.bar{position:absolute;left:22%;right:22%;background:var(--twin);border-radius:2px;min-height:2px}
+.sen.bad .bar{background:var(--bad)}
+.sen .lab{font:400 10.5px/1.15 var(--mono);color:var(--muted);text-align:center}
+.sen.g2{margin-left:8px}
+#senread{margin:10px 0 0;font-size:13.5px;color:var(--muted)}
+
+/* plan view */
+.plan{display:grid;gap:18px;max-width:1040px}
+.plan h2{font-size:30px}
+.plan h3{font-size:22px;margin-bottom:8px}
+.plan p{max-width:68ch;margin:6px 0 0}
+figure{margin:0}
+figure svg{display:block;max-width:100%;height:auto;margin:0 auto}
+.figbox{overflow-x:auto}
+figcaption{font-size:13.5px;color:var(--muted);margin-top:8px;max-width:75ch}
+.keys{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:6px 22px;margin:0;padding:0;list-style:none;font-size:14.5px}
+.keys li{display:grid;grid-template-columns:26px 1fr;gap:8px}
+.keys b{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--ink);color:var(--bg);font:500 13px var(--mono)}
+.tbl{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14.5px;min-width:560px}
+th,td{text-align:left;vertical-align:top;padding:8px 12px 8px 0;border-bottom:1px solid var(--line)}
+th{font-size:12.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:600}
+td:first-child{font-weight:600;width:26%}
+.refs{margin:0;padding-left:18px;font-size:14px;display:grid;gap:6px}
+.refs a{color:var(--twin);word-break:break-word}
+
+/* liquid glass: translucent panels that blur a soft color field behind them */
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:
+  radial-gradient(42vmax 42vmax at 10% 6%,color-mix(in srgb,var(--twin) 42%,transparent),transparent 70%),
+  radial-gradient(36vmax 36vmax at 92% 14%,color-mix(in srgb,var(--real) 34%,transparent),transparent 70%),
+  radial-gradient(46vmax 46vmax at 72% 96%,color-mix(in srgb,#6d86ff 34%,transparent),transparent 70%),
+  radial-gradient(30vmax 30vmax at 22% 88%,color-mix(in srgb,#3fd0b0 26%,transparent),transparent 70%)}
+.card,.stage,.say,nav{background:var(--panel);border:1px solid var(--edge);border-radius:22px;box-shadow:var(--hl),var(--shadow);
+  -webkit-backdrop-filter:blur(26px) saturate(170%);backdrop-filter:blur(26px) saturate(170%)}
+.say{border-left:1px solid var(--edge);position:relative;padding:16px 20px 14px 26px}
+.say::before{content:"";position:absolute;left:10px;top:16px;bottom:16px;width:5px;border-radius:5px;background:var(--twin)}
+.say.bad,.say.real{border-left-color:var(--edge)}
+.say.bad::before{background:var(--bad)}
+.say.real::before{background:var(--real)}
+nav{border-radius:999px;padding:4px}
+nav a{border-radius:999px}
+.stat,fieldset label,.status,.prob,.allok,.ph,.steps button,.spin,.btn.ghost,.try{background:var(--inner);border-color:var(--edge);box-shadow:var(--hl)}
+.stat,fieldset label,.status,.prob,.allok,.ph,.try{border-radius:14px}
+.steps button{border-radius:16px}
+.steps button[aria-selected="true"]{background:var(--ink);border-color:var(--ink)}
+.status{border-left-width:5px;border-left-color:var(--ok)}
+.status.bad{border-left-color:var(--bad)}
+.status.idle{border-left-color:var(--muted)}
+.prob{border-left:4px solid var(--bad)}
+.allok{border-left:4px solid var(--ok)}
+.btn,.spin{border-radius:999px}
+.btn{background:linear-gradient(180deg,color-mix(in srgb,var(--twin) 82%,#fff),var(--twin));box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 8px 18px color-mix(in srgb,var(--twin) 34%,transparent);transition:transform .12s ease}
+.btn.real{background:linear-gradient(180deg,color-mix(in srgb,var(--real) 82%,#fff),var(--real));box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 8px 18px color-mix(in srgb,var(--real) 34%,transparent)}
+.btn.ghost{background:var(--inner);border:1px solid var(--edge);box-shadow:var(--hl)}
+.btn:not(:disabled):active{transform:scale(.97)}
+.tag{border-radius:999px;font:600 12.5px var(--display);letter-spacing:.08em;padding:5px 12px;box-shadow:inset 0 1px 0 rgba(255,255,255,.4)}
+.pips li{background:var(--inner);border-color:var(--edge)}
+.pips li.done{background:var(--twin);border-color:var(--twin)}
+.pips li.cur{border-color:var(--ink)}
+header h1{font-size:36px;font-weight:700;letter-spacing:-.02em}
+.body h2{font-size:25px;font-weight:700;letter-spacing:-.015em;line-height:1.15}
+.sens h3,.plan h3{font-size:19px;font-weight:600;letter-spacing:-.01em}
+.plan h2{font-size:27px;font-weight:700;letter-spacing:-.015em}
+.rw h3{font-size:13px;letter-spacing:.1em}
+.steps button b{font:700 19px/1 var(--display)}
+.say{font-family:var(--display);font-size:20px;letter-spacing:-.01em}
+.say .small,.say .pips,.say .btn{font-family:var(--body);letter-spacing:0}
+@media (prefers-reduced-motion:reduce){.btn{transition:none}}
+.navbtn{border:0;border-radius:999px;padding:6px 16px;font-weight:600;font-size:14px;cursor:pointer;color:#fff;background:linear-gradient(180deg,color-mix(in srgb,var(--real) 82%,#fff),var(--real))}
+.timer{font:500 17px var(--mono);font-variant-numeric:tabular-nums;padding:6px 12px;border-radius:999px;background:var(--inner);border:1px solid var(--edge);color:var(--muted)}
+.timer.ok{color:#fff;background:var(--ok);border-color:var(--ok)}
+.timer.bad{color:#fff;background:var(--bad);border-color:var(--bad)}
+.over{position:absolute;inset:0;display:grid;place-items:center;padding:24px;pointer-events:none;z-index:2}
+.over[hidden]{display:none}
+.ocard{pointer-events:auto;cursor:default;max-width:860px;max-height:100%;overflow:auto;background:color-mix(in srgb,var(--solid) 80%,transparent);border:1px solid var(--edge);border-radius:28px;box-shadow:var(--hl),var(--shadow);-webkit-backdrop-filter:blur(30px) saturate(170%);backdrop-filter:blur(30px) saturate(170%);padding:30px 34px}
+.ocard h2{font-size:36px;font-weight:700;letter-spacing:-.02em;line-height:1.1;margin-bottom:12px}
+.ocard p{font-size:18.5px;line-height:1.45;margin:0 0 10px;max-width:62ch}
+.ocard p.small{font-size:14.5px;margin-top:14px}
+.cols{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:16px}
+.cols div{background:var(--inner);border:1px solid var(--edge);border-radius:16px;padding:13px 15px;box-shadow:var(--hl)}
+.cols h3{font-size:18px;font-weight:600;margin-bottom:6px;color:var(--real)}
+.cols p{font-size:15px;line-height:1.4;margin:0}
+body.present header p{display:none}
+body.present .wrap{max-width:none;padding:10px 18px 30px}
+body.present .say{font-size:25px}
+body.present .stage{height:calc(100vh - 210px);min-height:520px}
+body.present .ocard h2{font-size:44px}
+body.present .ocard p{font-size:22px}
+body.present .cols p{font-size:17px}
+.talk td:first-child{width:14%}
+.talk td:nth-child(2){width:22%;font-weight:400}
+.talk td:last-child{width:9%;font-family:var(--mono);white-space:nowrap}
+@media (max-width:820px){.cols{grid-template-columns:1fr}}
+@media (max-width:980px){.grid{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:520px){.stats{grid-template-columns:1fr 1fr}.wrap{padding:12px 16px 32px}}
+.facts{margin:0;padding:0;list-style:none;display:grid;gap:8px}
+.facts li{background:var(--inner);border:1px solid var(--edge);border-left:4px solid var(--twin);border-radius:14px;padding:9px 13px;font-size:15px;line-height:1.4;box-shadow:var(--hl)}
+.facts cite{display:block;font-style:normal;font-size:12.5px;color:var(--muted);margin-top:3px}
+.facts li.note{border-left-color:var(--real)}
+#chart{margin:0 0 12px}
+#chart svg{width:100%;height:auto;display:block}
+#chart p{font-size:13px;color:var(--muted);margin:6px 0 0}
+.flags{display:grid;gap:8px;margin-top:12px}
+.flag{background:var(--inner);border:1px solid var(--edge);border-left:4px solid var(--real);border-radius:14px;padding:8px 11px;box-shadow:var(--hl)}
+.flag b{display:block;font-size:14.5px}
+.flag span{font-size:13px;color:var(--muted)}
+.flag.ok{border-left-color:var(--bad)}
+.flag.no{border-left-color:var(--muted)}
+.body .slider{margin-top:12px}
+.hud i.sw{border:0;border-radius:50%;width:10px;height:10px}
+.steps button span{font-size:11.5px}
+.pill[hidden],#chart[hidden]{display:none}
+body.present .facts li{font-size:17px}
+
+/* ?present: hands-free one-minute playthrough for the projector. Big type only (24px minimum at 1600x900). */
+#pm{display:none}
+body.pm{background:#15120F;overflow:hidden;--gold:#F2A541;--display:"Fraunces","Optima",Georgia,serif;--body:"IBM Plex Sans","Avenir Next",system-ui,sans-serif;--mono:"IBM Plex Mono",ui-monospace,Menlo,monospace}
+body.pm::before{display:none}
+body.pm .wrap>header,body.pm #sayBox,body.pm .right,body.pm #sens,body.pm .spin,body.pm .tag,body.pm .hud,body.pm #over,body.pm #tip{display:none}
+body.pm .wrap{padding:0;max-width:none}
+body.pm .grid{display:block}
+body.pm .stage{position:fixed;inset:0;height:100vh;border:0;border-radius:0;background:transparent;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;cursor:default}
+body.pm #pm{display:block;position:fixed;inset:0;pointer-events:none;z-index:5;color:#F6F2EA;font-family:var(--body)}
+.pm-top{position:absolute;left:32px;top:28px;max-width:640px;padding:12px 22px 18px;border-radius:20px;background:rgba(24,20,17,.84);transition:opacity .5s}
+.pm-head{display:flex;align-items:baseline;gap:18px}
+.pm-num{font:600 104px/1 var(--display);color:var(--gold);letter-spacing:-.01em}
+.pm-kick{font:600 30px/1 var(--body);color:var(--gold);letter-spacing:.08em}
+.pm-line{margin-top:14px;font:600 40px/1.18 var(--display);letter-spacing:-.01em;color:#F6F2EA;text-wrap:balance}
+.pm-read{position:absolute;right:48px;top:40px;width:420px;background:rgba(24,20,17,.86);border:1px solid rgba(255,232,200,.16);border-radius:20px;padding:22px 26px 8px;transition:opacity .5s}
+.pm-read:empty{display:none}
+.pm-r{margin-bottom:20px}
+.pm-r small{display:block;font:600 22px/1.2 var(--body);color:#A69E92;letter-spacing:.07em}
+.pm-r b{display:block;font:600 58px/1.08 var(--mono);font-variant-numeric:tabular-nums;color:#F6F2EA}
+.pm-r b.mid{font-size:40px;line-height:1.15}
+.pm-r span{display:block;font:500 24px/1.25 var(--body);color:#D6CEC2}
+.pm-r.bad b,.pm-r.bad span{color:#F0736B}
+.pm-r.ok b{color:#9BD08A}
+.pm-ramp{height:14px;border-radius:7px;margin:8px 0 4px;background:linear-gradient(90deg,#FFF3D6,#FFD166 25%,#F4845F 60%,#C81D3A)}
+.pm-rl{display:flex;justify-content:space-between;font:500 24px var(--body);color:#A69E92}
+.pm-go{display:grid;grid-template-columns:52px 1fr;gap:4px 14px;align-items:start;margin-bottom:20px}
+.pm-go i{font:700 32px/1.2 var(--mono);font-style:normal;color:#15120F;background:var(--gold);border-radius:10px;text-align:center}
+.pm-go b{font:600 28px/1.2 var(--body);color:#F6F2EA}
+.pm-go span{grid-column:2;font:500 24px/1.25 var(--body);color:#F59A8C}
+.pm-bar{position:absolute;left:48px;right:48px;bottom:28px;display:grid;grid-template-columns:repeat(3,1fr) auto;gap:16px;margin:0;padding:0;list-style:none}
+.pm-bar li{background:rgba(24,20,17,.86);border:1px solid rgba(255,232,200,.16);border-radius:16px;padding:12px 18px 14px;display:grid;grid-template-columns:auto 1fr;gap:10px 14px;align-items:baseline;transition:border-color .4s}
+.pm-bar li.cur{border-color:var(--gold)}
+.pm-bar b{font:600 24px var(--body);color:#A69E92;letter-spacing:.06em;white-space:nowrap}
+.pm-bar li.cur b,.pm-bar li.done b{color:var(--gold)}
+.pm-bar em{font:500 24px var(--mono);font-style:normal;color:#F6F2EA;text-align:right;white-space:nowrap;overflow:hidden}
+.pm-bar s{grid-column:1/-1;display:block;height:8px;border-radius:4px;background:#3A322A;overflow:hidden;text-decoration:none}
+.pm-bar s i{display:block;height:100%;width:0;background:var(--gold)}
+.pm-bar li.pm-hint{display:flex;align-items:center;gap:12px;padding:12px 22px;border-color:rgba(255,232,200,.16)}
+.pm-hint kbd{font:600 24px/1 var(--body);color:#15120F;background:#F6F2EA;border-radius:8px;padding:8px 14px}
+.pm-hint span{font:600 24px/1.1 var(--body);color:#D6CEC2;white-space:nowrap}
+.pm-bar li.pm-hint.wait{border-color:var(--gold);animation:pmPulse 1.6s ease-in-out infinite}
+.pm-hint.wait kbd{background:var(--gold)}
+@keyframes pmPulse{50%{box-shadow:0 0 0 6px rgba(242,165,65,.25)}}
+.pm-alert{margin:4px -8px 18px;padding:16px 18px 14px;border-radius:14px;border:2px solid #E5534B;background:rgba(229,83,75,.14);animation:pmIn .5s ease-out}
+.pm-alert small{display:block;font:600 22px/1.2 var(--body);color:#F0736B;letter-spacing:.08em}
+.pm-alert b{display:block;font:600 34px/1.15 var(--display);color:#F6F2EA;margin:6px 0 8px}
+.pm-alert span{display:block;font:500 24px/1.3 var(--body);color:#F6F2EA}
+@keyframes pmIn{from{opacity:0;transform:translateY(12px)}}
+.pm-sum{position:absolute;inset:0 0 120px;display:grid;place-items:center;background:rgba(18,15,12,.8);opacity:0;transition:opacity 1.2s}
+.pm-sum.on{opacity:1}
+.pm-sum>div{width:min(1500px,calc(100% - 96px))}
+.pm-sum h2{font:600 24px var(--body);color:var(--gold);letter-spacing:.08em;margin:0 0 8px}
+.pm-sum h3{font:600 52px/1.1 var(--display);letter-spacing:-.01em;margin:0 0 30px;color:#F6F2EA}
+.pm-cards{display:grid;grid-template-columns:repeat(4,1fr);gap:20px}
+.pm-cards div{border:1px solid rgba(255,232,200,.16);border-radius:20px;padding:20px 22px 24px;background:#1E1915}
+.pm-cards small{display:block;font:600 24px var(--body);color:var(--gold);letter-spacing:.07em}
+.pm-cards b{display:block;font:600 72px/1.1 var(--display);margin:10px 0 8px;color:#F6F2EA}
+.pm-cards span{display:block;font:500 26px/1.3 var(--body);color:#D6CEC2}
+.pm-sum p{font:500 24px/1.3 var(--body);color:#A69E92;margin:26px 0 0}
+@font-face{font-family:"Fraunces";src:url("../assets/fonts/Fraunces-600-latin.woff2") format("woff2");font-weight:600;font-display:block}
+@font-face{font-family:"Fraunces";src:url("../assets/fonts/Fraunces-700-latin.woff2") format("woff2");font-weight:700;font-display:block}
+@font-face{font-family:"IBM Plex Sans";src:url("../assets/fonts/IBMPlexSans-500-latin.woff2") format("woff2");font-weight:500;font-display:block}
+@font-face{font-family:"IBM Plex Sans";src:url("../assets/fonts/IBMPlexSans-600-latin.woff2") format("woff2");font-weight:600;font-display:block}
+@font-face{font-family:"IBM Plex Mono";src:url("../assets/fonts/IBMPlexMono-500-latin.woff2") format("woff2");font-weight:500;font-display:block}
+@font-face{font-family:"IBM Plex Mono";src:url("../assets/fonts/IBMPlexMono-600-latin.woff2") format("woff2");font-weight:600;font-display:block}
+:root[data-theme="pm"]{
+  --mode:dark; color-scheme:dark;
+  --bg:#15120F; --panel:rgba(40,33,27,.5); --solid:#1E1915; --inner:rgba(255,240,220,.06); --edge:rgba(255,232,200,.16);
+  --ink:#F6F2EA; --muted:#A69E92; --line:#3A322A;
+  --twin:#F2A541; --real:#E07A5F; --ok:#9BD08A; --bad:#E5534B; --u0:#FFF3D6;
+}
+/* light present mode, to match the deck's light theme (Dec 10). Delete this block for the dark version. */
+:root[data-theme="pm"]{
+  --mode:light; color-scheme:light;
+  --bg:#F3EEE5; --panel:rgba(252,249,243,.6); --solid:#FBF8F2; --inner:rgba(70,50,30,.05); --edge:rgba(70,50,30,.14);
+  --ink:#221C17; --muted:#6F655A; --line:#DCD2C4;
+  --twin:#C46F0E; --real:#C4570C; --ok:#2F7D3A; --bad:#C63A31; --u0:#9A8E80;
+}
+body.pm{background:#F3EEE5;--gold:#C46F0E}
+body.pm #pm{color:#221C17}
+.pm-top{background:rgba(252,249,243,.9);box-shadow:0 10px 30px rgba(40,30,20,.12)}
+.pm-line,.pm-r b,.pm-go b,.pm-bar em,.pm-alert b,.pm-alert span,.pm-sum h3,.pm-cards b{color:#221C17}
+.pm-read,.pm-bar li{background:rgba(252,249,243,.92);border-color:rgba(70,50,30,.14)}
+.pm-r small,.pm-rl,.pm-bar b,.pm-sum p{color:#6F655A}
+.pm-r span,.pm-hint span,.pm-cards span{color:#4A4139}
+.pm-r.bad b,.pm-r.bad span,.pm-alert small{color:#C63A31}
+.pm-r.ok b{color:#2F7D3A}
+.pm-ramp{box-shadow:inset 0 0 0 1px rgba(70,50,30,.2)}
+.pm-go i{color:#fff}
+.pm-go span{color:#B3302A}
+.pm-bar s{background:#E4DACB}
+.pm-bar li.pm-hint{border-color:rgba(70,50,30,.14)}
+.pm-hint kbd{color:#fff;background:#221C17}
+.pm-alert{background:rgba(198,58,49,.08)}
+.pm-sum{background:rgba(243,238,229,.9)}
+.pm-cards div{background:#FBF8F2;border-color:rgba(70,50,30,.14)}
+@keyframes pmPulse{50%{box-shadow:0 0 0 6px rgba(196,111,14,.22)}}
+
+/* Dec 10: smaller present-mode type so the twin itself is the focus */
+.pm-top{left:20px;top:18px;max-width:430px;padding:8px 16px 12px;border-radius:14px}
+.pm-head{gap:12px}.pm-num{font-size:56px}.pm-kick{font-size:19px}
+.pm-line{margin-top:8px;font-size:23px;line-height:1.2}
+.pm-read{right:22px;top:20px;width:260px;padding:14px 16px 4px;border-radius:14px}
+.pm-r{margin-bottom:12px}.pm-r small{font-size:13px}.pm-r b{font-size:32px}.pm-r b.mid{font-size:24px}.pm-r span{font-size:15px}
+.pm-ramp{height:10px;background:linear-gradient(90deg,#60AA78,#ECC428 40%,#F57828 70%,#D61C30)}
+.pm-rl{font-size:14px}
+.pm-go{grid-template-columns:32px 1fr;gap:2px 10px;margin-bottom:12px}.pm-go i{font-size:19px;border-radius:7px}.pm-go b{font-size:17px}.pm-go span{font-size:15px}
+.pm-alert{margin:2px -4px 12px;padding:10px 12px 9px}.pm-alert small{font-size:13px}.pm-alert b{font-size:21px;margin:4px 0 5px}.pm-alert span{font-size:15px}
+.pm-bar{left:22px;right:22px;bottom:14px;gap:10px}
+.pm-bar li{padding:7px 12px 9px;border-radius:11px;gap:6px 10px}
+.pm-bar b,.pm-bar em{font-size:15px}.pm-bar s{height:5px}
+.pm-bar li.pm-hint{padding:6px 14px;gap:8px}.pm-hint kbd{font-size:15px;padding:5px 9px}.pm-hint span{font-size:15px}
+
+.pm-sw{margin-top:10px;padding-top:9px;border-top:1px solid rgba(70,50,30,.14)}
+.pm-sw:empty{display:none}
+.pm-sw small{display:block;font:600 12px/1.2 var(--body);letter-spacing:.08em;text-transform:uppercase;color:#B86A10}
+.pm-sw-row{display:flex;align-items:center;gap:10px;margin:6px 0 3px}
+.pm-sw-row img{height:19px;width:auto;display:block}
+.pm-sw-row b{font:700 18px/1 var(--mono);color:inherit;padding-left:10px;border-left:2px solid rgba(70,50,30,.25)}
+.pm-sw span{display:block;font:500 15px/1.3 var(--body)}
+.pm-sw em{display:block;font:italic 400 12.5px/1.3 var(--body);color:#8A8072;margin-top:2px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div>
+    <h1>Line Twin</h1>
+    <p>How power companies use digital twins on transmission lines today. EGR 332 final project model, Ben Zechman.</p>
+  </div>
+  <nav aria-label="Views">
+    <a href="#model" id="nav-model">Model</a>
+    <a href="#plan" id="nav-plan">Check-in plan</a>
+    <a href="#talk" id="nav-talk">Talk track</a>
+    <button type="button" id="present" class="navbtn">Present</button>
+  </nav>
+</header>
+
+<main class="view" id="view-model">
+ <div class="grid">
+  <div class="left">
+   <div class="say" id="sayBox">
+     <p id="say" aria-live="polite"></p>
+     <div class="guide">
+       <ol class="pips" id="pips" aria-label="Progress"><li>Intro</li><li>1 Scan</li><li>2 Model</li><li>3 Storm</li><li>4 Monitor</li><li>5 Inspect</li><li>So what</li></ol>
+       <div class="row"><span class="timer" id="timer" title="Talk timer. The target is 5 to 6 minutes.">0:00</span><button class="btn ghost" id="back" type="button">Back</button><button class="btn big" id="next" type="button">Start</button></div>
+     </div>
+     <p class="small" style="margin:8px 0 0;font-weight:400">Keep pressing the blue button to walk through the whole story. The right arrow key does the same thing, and the left arrow goes back.</p>
+   </div>
+   <section class="stage" id="stage" aria-label="3D view of the transmission line. Drag to rotate.">
+     <canvas id="cv"></canvas>
+     <div class="tag" id="tag">LiDAR scan of the line</div>
+     <button class="spin" id="spin" type="button">Pause spin</button>
+     <button class="spin" id="lab" type="button" style="right:118px">Hide labels</button>
+     <div class="hud" id="hud"></div>
+     <div id="tip"></div>
+     <div class="over" id="over">
+       <div class="ocard" id="ocard"></div>
+     </div>
+   </section>
+   <section class="card sens" id="sens">
+     <div class="head">
+       <h3 id="opsTitle">Who does this today</h3>
+       <span class="pill" id="pill" hidden></span>
+     </div>
+     <div id="chart" hidden>
+       <div id="chartSvg"></div>
+       <p>Ethylene gas dissolved in a transformer's oil, read by an online sensor. The green band is what a healthy transformer should show. The two labeled values are the readings NYPA reported from a 2019 catch (T&amp;D World, 2020). The rest of the curve is illustrative.</p>
+     </div>
+     <ul class="facts" id="facts"></ul>
+   </section>
+  </div>
+
+  <div class="right">
+  <aside class="card" id="panel">
+   <ol class="steps" role="tablist" aria-label="Steps">
+     <li><button type="button" role="tab" data-step="1"><b>1</b><span>Scan</span></button></li>
+     <li><button type="button" role="tab" data-step="2"><b>2</b><span>Model</span></button></li>
+     <li><button type="button" role="tab" data-step="3"><b>3</b><span>Storm</span></button></li>
+     <li><button type="button" role="tab" data-step="4"><b>4</b><span>Monitor</span></button></li>
+     <li><button type="button" role="tab" data-step="5"><b>5</b><span>Inspect</span></button></li>
+   </ol>
+
+   <div class="body" data-step="1">
+     <h2>Step 1: Scan the line</h2>
+     <p>An aircraft flies the line and its laser measures everything it hits. Software then sorts the dots into structure, wires, vegetation and ground.</p>
+     <p class="try"><strong>Try it:</strong> press Fly the scan.</p>
+     <p class="point"><strong>The point:</strong> this records the line as it really stands today, which is often different from the drawings.</p>
+     <div class="row"><button class="btn real" id="fly" type="button">Fly the scan</button></div>
+     <div class="stats">
+       <div class="stat"><b id="npts">0</b><span>points captured</span></div>
+       <div class="stat"><b>4</b><span>kinds of points</span></div>
+       <div class="stat"><b>1,000 ft</b><span>between towers</span></div>
+     </div>
+     <p class="small" style="margin-top:12px">Utilities fly this mostly by helicopter or plane. Drones are starting to do it too. A real scan holds millions of points. The view squeezes the 1,000 ft between towers so the line fits on screen.</p>
+   </div>
+
+   <div class="body" data-step="2">
+     <h2>Step 2: Build the line twin</h2>
+     <p>The scan becomes a 3D model of the line: where each tower is, how low each wire hangs, and how close the trees are. A hot wire stretches and sags lower.</p>
+     <p class="try"><strong>Try it:</strong> drag the wire temperature up and watch the gap to the tree.</p>
+     <p class="point"><strong>The point:</strong> the twin finds the tree that will touch the line on the hottest day, before that day comes.</p>
+     <div class="row"><button class="btn" id="build" type="button">Build the twin</button></div>
+     <div class="slider">
+       <label for="temp">Wire temperature</label><output id="tempOut">60 F</output>
+       <input id="temp" type="range" min="30" max="250" step="5" value="60">
+     </div>
+     <div class="stats">
+       <div class="stat"><b id="sSag">0 ft</b><span>wire sag at mid-span</span></div>
+       <div class="stat"><b id="sClr">0 ft</b><span>gap to the tree (15 ft needed here)</span></div>
+       <div class="stat"><b id="sClrOk">OK</b><span>clearance check</span></div>
+     </div>
+   </div>
+
+   <div class="body" data-step="3">
+     <h2>Step 3: Run a storm on the twin</h2>
+     <p>Set the wind and ice. The twin works out the force in every piece of steel and colors it. Blue is relaxed. Red is at its limit.</p>
+     <p class="try"><strong>Try it:</strong> drag the wind up, then add ice.</p>
+     <p class="point"><strong>The point:</strong> the storm can be run on the computer first, so upgrades go where the line would fail.</p>
+     <div class="slider">
+       <label for="wind">Wind speed</label><output id="windOut">90 mph</output>
+       <input id="wind" type="range" min="0" max="160" step="5" value="90">
+     </div>
+     <div class="slider">
+       <label for="ice">Ice thickness on wires and steel</label><output id="iceOut">0 in</output>
+       <input id="ice" type="range" min="0" max="1.5" step="0.25" value="0">
+     </div>
+     <div class="stats">
+       <div class="stat"><b id="sUtil">0%</b><span>of strength used, hardest-working piece</span></div>
+       <div class="stat"><b id="sSway">0 in</b><span>sway at the top</span></div>
+       <div class="stat"><b id="sRate">0 mph</b><span>highest wind the twin says is safe</span></div>
+     </div>
+   </div>
+
+   <div class="body" data-step="4">
+     <h2>Step 4: Watch it live</h2>
+     <p>Sensors report what is happening right now. Wind cools the wire, so on a breezy day the line can safely carry more power than its fixed book rating.</p>
+     <p class="try"><strong>Try it:</strong> change the breeze and the air temperature and watch the live rating.</p>
+     <p class="point"><strong>The point:</strong> the twin compares what it measures with what it expects. The difference is the signal.</p>
+     <div class="slider">
+       <label for="w4">Breeze at the wire</label><output id="w4Out">2 mph</output>
+       <input id="w4" type="range" min="0" max="25" step="1" value="2">
+     </div>
+     <div class="slider">
+       <label for="air">Air temperature</label><output id="airOut">86 F</output>
+       <input id="air" type="range" min="0" max="110" step="2" value="86">
+     </div>
+     <div class="stats">
+       <div class="stat"><b id="rBook">0 A</b><span>book rating (hot, still day)</span></div>
+       <div class="stat"><b id="rLive">0 A</b><span>live rating right now</span></div>
+       <div class="stat"><b id="rGain">0%</b><span>difference</span></div>
+     </div>
+     <div class="row" style="margin-top:12px"><button class="btn real" id="equip" type="button">Check the equipment</button></div>
+   </div>
+
+   <div class="body" data-step="5">
+     <h2>Step 5: Inspect by drone</h2>
+     <p>A drone photographs the tower up close. Software sorts thousands of photos and flags the ones that may show a defect. A person reviews every flag.</p>
+     <p class="try"><strong>Try it:</strong> press Fly the inspection, then Review the flags.</p>
+     <p class="point"><strong>The point:</strong> fewer people climb towers or fly past in helicopters, and the crew goes straight to the problem.</p>
+     <div class="row">
+       <button class="btn real" id="inspect" type="button">Fly the inspection</button>
+       <button class="btn" id="review" type="button" disabled>Review the flags</button>
+     </div>
+     <div class="flags" id="flags"></div>
+   </div>
+  </aside>
+  <section class="card rw" aria-label="Real-world photos for this step">
+    <h3>In the real world</h3>
+    <div class="rwgrid" id="rw"></div>
+  </section>
+  </div>
+ </div>
+</main>
+
+<main class="view" id="view-plan">
+ <div class="plan">
+  <section class="card">
+    <h2>HW 10, Final Project Check-in #2: model plan</h2>
+    <p><strong>Topic.</strong> Digital twins for monitoring remote energy infrastructure: how power companies use them on transmission lines today, with the New York Power Authority (NYPA) as the main case.</p>
+    <p><strong>Model.</strong> A virtual model: an interactive web page that walks the class through five things utilities already do with a digital twin of one stretch of transmission line. It scans the line, builds the 3D line model and checks tree clearance, runs a storm on the tower, shows live monitoring, and runs a drone inspection. Each step shows a card naming who does it today and the source. The working version is on the Model tab.</p>
+  </section>
+
+  <section class="card">
+    <h3>Conceptual sketch</h3>
+    <figure>
+      <div class="figbox" id="sketch"></div>
+      <figcaption>The model keeps the real line (left) and its twin (right) side by side. Scan data, sensor readings and inspection photos flow from the line to the twin. The controls on the right change the weather on the twin and show what it reports.</figcaption>
+    </figure>
+    <ul class="keys" style="margin-top:14px">
+      <li><b>A</b><span><strong>Real line.</strong> One 100 ft lattice tower, its wires, the neighbouring towers and the tree line.</span></li>
+      <li><b>B</b><span><strong>LiDAR aircraft.</strong> Flies the line and records it as a cloud of points.</span></li>
+      <li><b>C</b><span><strong>Point cloud.</strong> The dots, sorted into structure, wires, vegetation and ground.</span></li>
+      <li><b>D</b><span><strong>Line twin.</strong> The 3D model: tower (40 joints, 152 members), wire sag and tree clearance.</span></li>
+      <li><b>E</b><span><strong>Weather controls.</strong> Wire temperature for sag, wind and ice for the storm test.</span></li>
+      <li><b>F</b><span><strong>Live monitoring.</strong> Line sensor, weather station and fiber on the tower, a live line rating, and an operations-center chart of transformer readings against the expected band.</span></li>
+      <li><b>G</b><span><strong>Drone inspection.</strong> Photos, software flags and a human review step.</span></li>
+      <li><b>H</b><span><strong>Who does this today.</strong> A card under the model with the companies, numbers and sources for each step.</span></li>
+    </ul>
+  </section>
+
+  <section class="card">
+    <h3>Resources and where they come from</h3>
+    <div class="tbl">
+    <table>
+      <thead><tr><th>Resource</th><th>Used for</th><th>Source</th></tr></thead>
+      <tbody>
+        <tr><td>Web page (HTML, JavaScript, canvas)</td><td>The model itself, shown live in the presentation</td><td>Built with Claude Code and hosted as a Claude artifact, opened from a link in any browser</td></tr>
+        <tr><td>3D truss solver</td><td>Member forces and sway in the storm step</td><td>Written into the page for this project (direct stiffness method). No licensed analysis software needed</td></tr>
+        <tr><td>Wire sag and clearance math</td><td>The tree clearance check in the model step</td><td>Parabolic cable sag with thermal stretch of a 1,000 ft span, simplified</td></tr>
+        <tr><td>Line rating math</td><td>The live rating in the monitoring step</td><td>Conductor heat balance after IEEE Std 738 (wind cooling, radiation, sun), simplified</td></tr>
+        <tr><td>Load and capacity equations</td><td>Wind pressure q = 0.00256V&sup2;, ice weight, tension and buckling limits</td><td>ASCE 7-22 (simplified) and AISC 360, Chapters D and E</td></tr>
+        <tr><td>Facts about utility practice</td><td>The "Who does this today" cards and the talk</td><td>NYPA press releases, POWER, T&amp;D World, NERC and the other sources listed below</td></tr>
+        <tr><td>Photos</td><td>Showing the real structures the model stands for</td><td>Wikimedia Commons, public domain</td></tr>
+        <tr><td>Laptop and classroom projector</td><td>Running the model during the talk</td><td>My laptop, the classroom display</td></tr>
+        <tr><td>Screen recording of the model</td><td>Backup if the link will not load</td><td>QuickTime on my laptop</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="small" style="margin-top:12px">Simplifications: the tower, its member sizes, the wire and the tree are illustrative and are not NYPA's or any operator's data. Wind acts from one direction and every member is a pin-ended truss bar. The model shows the kinds of things utility twins do. It is a teaching demo and does not reproduce any company's software.</p>
+  </section>
+
+  <section class="card">
+    <h3>References</h3>
+    <p class="small">From Check-in #1:</p>
+    <ol class="refs">
+      <li>Sakr, M., &amp; Sadhu, A. (2024). Recent progress and future outlook of digital twins in structural health monitoring of civil infrastructure. <em>Smart Materials and Structures, 33</em>(3), Article 033001. <a href="https://doi.org/10.1088/1361-665X/ad2bd7">https://doi.org/10.1088/1361-665X/ad2bd7</a></li>
+      <li>Hadzalic, E., &amp; Ibrahimbegovic, A. (2025). Quantifying durability and failure risk for concrete dam-reservoir system by using digital twin technology. <em>Computation, 13</em>(5), Article 118. <a href="https://doi.org/10.3390/computation13050118">https://doi.org/10.3390/computation13050118</a></li>
+      <li>Jin, B., Zhang, Z., Li, J., Wang, A., Wang, L., Chen, D., Li, Z., &amp; Sun, Q. (2026). From point clouds to FEM: A practical framework for the automated modeling of transmission towers. <em>Applied Sciences, 16</em>(13), Article 6640. <a href="https://doi.org/10.3390/app16136640">https://doi.org/10.3390/app16136640</a></li>
+      <li>POWER. (2018, July 1). NYPA's iSOC: The path to a digital utility. <em>POWER Magazine</em>. <a href="https://www.powermag.com/nypas-isoc-the-path-to-a-digital-utility/">https://www.powermag.com/nypas-isoc-the-path-to-a-digital-utility/</a></li>
+    </ol>
+    <p class="small" style="margin-top:14px">Added for the model (industry practice):</p>
+    <ol class="refs" start="5" id="refs2"></ol>
+  </section>
+
+  <section class="card">
+    <h3>Photo credits</h3>
+    <ul class="credits">
+      <li>Lattice transmission towers in tall grass, Ellicott City, Maryland: Z3lvs, <a href="https://commons.wikimedia.org/wiki/File:Lattice_transmission_towers_in_tall_grass,_Ellicott_City,_Maryland.jpg">Wikimedia Commons</a>, CC0.</li>
+      <li>Steel lattice tower near Toluca, and detail view: HighVoltage 5576, <a href="https://commons.wikimedia.org/wiki/File:Steel_lattice_tower_near_Toluca.jpg">Wikimedia Commons</a>, CC0.</li>
+    </ul>
+  </section>
+ </div>
+</main>
+<main class="view" id="view-talk">
+ <div class="plan">
+  <section class="card">
+    <h2>Talk track</h2>
+    <p>One line of story per button press. The total is 5 minutes 30 seconds, inside the 5 to 6 minute window. Press Present on the Model tab to go full screen. The timer by the blue button turns green at 5:00 and red after 6:00.</p>
+  </section>
+  <section class="card">
+    <div class="tbl">
+    <table class="talk">
+      <thead><tr><th>Beat</th><th>On screen</th><th>What to say</th><th>Time</th></tr></thead>
+      <tbody>
+        <tr><td>Intro</td><td>Intro card. Press Start when done.</td><td>A digital twin is a computer model of a real asset that is kept current with data from that asset. Power companies already run them. I will show five things they do today on one stretch of transmission line, using the New York Power Authority as the main example.</td><td>0:35</td></tr>
+        <tr><td>1 Scan</td><td>Fly the scan. Point at the four colors.</td><td>It starts with a laser scan from the air. NYPA has flown a quarter of its lines every year since 2013. The scan is sorted into structure, wires, vegetation and ground.</td><td>0:35</td></tr>
+        <tr><td>2 Model</td><td>Build the twin, then heat the wire.</td><td>That becomes a 3D model of the line, which NYPA calls a digital twin of its transmission facilities. A hot wire sags. The twin finds the tree that will be too close on the hottest day and sends a crew a work order.</td><td>0:45</td></tr>
+        <tr><td>3 Storm</td><td>Wind ramps to 90 mph. Add ice.</td><td>The same model can be hit with a storm before the storm arrives. This is the structural analysis from our class. Endeavour Energy in Australia does this across more than 430,000 poles to see which ones fail in high wind.</td><td>0:40</td></tr>
+        <tr><td>4 Monitor</td><td>Move the breeze slider. Then press Check the equipment.</td><td>Now add live data. Sensors on the tower watch the wire and the weather, so the line's limit is measured and not assumed. In NYPA's operations center, readings from more than 63,000 points are compared with what healthy equipment should show. In 2019 that caught a transformer overheating inside, and it was fixed with no unplanned outage.</td><td>0:55</td></tr>
+        <tr><td>5 Inspect</td><td>Fly the inspection. Review the flags.</td><td>Last, drones. NYPA has 146 certified drone pilots and a 37 million dollar program. Software flags possible defects in the photos, and a person still makes the call.</td><td>0:40</td></tr>
+        <tr><td>So what</td><td>Impact card.</td><td>Pick one impact and go deep on it. Economic: NYPA reported over 5 million dollars in avoided costs in five months from a 7 million dollar center. Environmental: fewer helicopter flights, and more power through lines that already exist. Sociocultural: less tower climbing, faster recovery after storms, and line workers becoming drone pilots and data analysts. Then the limit: nobody yet runs a live structural twin of the tower itself.</td><td>1:10</td></tr>
+        <tr><td>Close</td><td>Leave the impact card up.</td><td>One sentence: utilities already run digital twins, but each one answers one narrow question, and the structure is the piece still missing. Then take questions.</td><td>0:10</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="small" style="margin-top:12px">Every number in this script is on a "Who does this today" card with its source. Say the source out loud for at least two of them.</p>
+  </section>
+  <section class="card">
+    <h3>Likely questions</h3>
+    <ul class="credits">
+      <li><strong>Is this NYPA's actual software?</strong> No. The model is my own teaching demo. The steps and the numbers on the fact cards are what NYPA and other utilities report doing. The tower, wire and tree on screen are illustrative.</li>
+      <li><strong>What exactly is the "twin" at NYPA?</strong> There are three separate ones. A 3D geometry model of the lines built from LiDAR. Equipment health models in the operations center, which compare sensor data with expected behavior. And a lab simulation of the state's electrical grid. None of them is a structural model of the towers.</li>
+      <li><strong>Does anyone monitor the tower structure itself with a twin?</strong> Not that I could find in operation. Tower structural models are built from drawings and checked against design storms. The closest real cases are one-off jobs, such as Evergy scanning a flood-damaged tower by drone to analyze it. A 2024 review calls digital twins in civil structures "still considered in their stages of infancy" (Sakr and Sadhu, 2024).</li>
+      <li><strong>How real are the numbers on screen?</strong> The sag, storm and rating numbers come from real methods (cable sag with thermal stretch, direct stiffness, ASCE 7 wind pressure, a conductor heat balance), simplified, on an illustrative line. The company facts are quoted from the listed sources.</li>
+      <li><strong>Are the savings numbers independent?</strong> No. The 5 million dollar figure is NYPA management's own statement, and vendor accuracy numbers are vendor claims. I say so when I cite them.</li>
+      <li><strong>Do drones replace helicopters and climbing?</strong> Not fully. PG&amp;E did over 300,000 drone inspections in 2024 and still flew about 30,000 helicopter hours. Drones add to the other methods.</li>
+    </ul>
+  </section>
+ </div>
+</main>
+</div>
+<div id="pm" aria-live="polite">
+  <div class="pm-top" id="pmTop"><div class="pm-head"><div class="pm-num" id="pmNum"></div><div class="pm-kick" id="pmKick"></div></div><div class="pm-line" id="pmLine"></div><div class="pm-sw" id="pmSw"></div></div>
+  <div class="pm-read" id="pmRead"></div>
+  <div class="pm-sum" id="pmSum"></div>
+  <ol class="pm-bar" id="pmBar"></ol>
+</div>
+<div id="lb" hidden><figure><img id="lbImg" alt=""><figcaption><span id="lbCap"></span><small id="lbCred"></small></figcaption></figure><button type="button" id="lbX" class="btn ghost">Close</button></div>
+
+<script src="core.js"></script>
+<script>
+(function(){
+const $=id=>document.getElementById(id);
+const ones=new Float64Array(TT.M).fill(1);
+const EXAG=30, PITCH=0.26, CP=Math.cos(PITCH), SP=Math.sin(PITCH);
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const SPANV=92,GREEN='#4f9a78',BALL='#ef6a2d',ICE='#7fc4e0';
+/* danger tree (x, y, height in ft), clearance needed, height of the lower wire attachment, sag at 60 F */
+const DT=[16,46,30],REQ=15,ATT=75,SAG0=22,BAND=60;
+const S={step:1,V:90,ice:0,Tc:60,W:2,air:86,yaw:0.7,spin:!reduce,scan:1,build:1,flying:false,building:false,
+  labels:true,flown:false,heated:false,ramp:null,phase:'intro',t0:null,hover:-1,
+  fault:null,faulting:false,insp:0,inspecting:false,inspected:false,reviewed:false};
+let RT,rate,wasBad=false;
+/* ?present: hands-free playthrough (see the present-mode section near the end) */
+const QS=new URLSearchParams(location.search);
+const PR=QS.has('present')?{t0:0,stage:-1}:null;
+if(PR){document.documentElement.dataset.theme='pm';document.body.classList.add('pm');S.spin=false;S.labels=false;}
+
+/* seeded random so the scene is the same every time */
+let seed=11;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+const TREES=Array.from({length:30},(_,i)=>[(i%2?1:-1)*(56+rnd()*56),-175+rnd()*350,9+rnd()*10]);
+const STK=Array.from({length:26},()=>[rnd()*60-30,8+rnd()*95,rnd()]);
+/* point cloud: [x, y, z, when it is captured, class] with class 0 structure, 1 wire, 2 vegetation, 3 ground */
+const pts=[];
+for(const mb of TT.members){const a=TT.nodes[mb.a],n=Math.max(4,Math.round(mb.L/0.55));
+  for(let i=0;i<=n;i++){const s=i/n,j=()=>(rnd()-.5)*0.45;
+    const z=a.z+mb.cz*mb.L*s+j();pts.push([a.x+mb.cx*mb.L*s+j(),a.y+mb.cy*mb.L*s+j(),z,0.1+0.86*Math.max(0,z)/100+rnd()*0.04,0]);}}
+for(const t of TT.tips)for(const dir of[-1,1])for(let i=1;i<=46;i++){const s=i/46,n=TT.nodes[t];
+  pts.push([n.x+(rnd()-.5)*.5,dir*SPANV*s,n.z-5-4*SAG0*s*(1-s)+(rnd()-.5)*.5,rnd(),1]);}
+for(const dir of[-1,1])for(let i=1;i<=46;i++){const s=i/46;pts.push([(rnd()-.5)*.5,dir*SPANV*s,106-4*SAG0*.6*s*(1-s)+(rnd()-.5)*.5,rnd(),1]);}
+for(const t of TREES.concat([DT]))for(let i=0;i<26;i++){const f=rnd(),r=t[2]*.26*(1-f)*Math.sqrt(rnd()),a=rnd()*6.283;
+  pts.push([t[0]+r*Math.cos(a),t[1]+r*Math.sin(a),t[2]*(.25+.75*f),rnd(),2]);}
+for(let i=0;i<1500;i++){const r=120*Math.sqrt(rnd()),t=rnd()*6.283;pts.push([r*Math.cos(t),r*Math.sin(t),(rnd()-.5)*.3,rnd(),3]);}
+
+/* ---------- physics ---------- */
+/* mid-span sag of a 1,000 ft span: parabolic cable that stretches with temperature, plus extra sag under ice */
+function sagD(T,ice){const Sp=TT.SPAN,L=Sp+8*SAG0*SAG0/(3*Sp)+1.06e-5*Sp*(T-60);let D=Math.sqrt(Math.max(1,3*Sp*(L-Sp)/8));
+  if(ice>0)D*=Math.cbrt((TT.WC+1.244*ice*(TT.DC+ice))/TT.WC);return D;}
+function sagNow(){if(PR)return PR.stage===1?sagD(S.ice>0?32:60,S.ice):sagD(S.Tc,0);return S.step===2?sagD(S.Tc,0):S.step===3?sagD(S.ice>0?32:60,S.ice):sagD(60,0);}
+const clr=()=>ATT-sagNow()-DT[2];
+const wv=()=>S.step===3?S.V:S.step===4?S.W:0;
+/* current that holds the wire at 75 C: convection + radiation - sun = I^2 R (after IEEE 738, simplified) */
+function amps(mph,airF){const Tc=75,Ta=(airF-32)/1.8,dT=Tc-Ta;if(dT<=0)return 0;
+  const D=0.02814,Re=D*1.09*mph*0.447/1.96e-5,kf=0.0279;
+  const qc=Math.max(0.94*(1.01+1.35*Math.pow(Re,.52))*kf*dT,0.94*0.754*Math.pow(Re,.6)*kf*dT,3.645*Math.sqrt(1.09)*Math.pow(D,.75)*Math.pow(dT,1.25));
+  const qr=17.8*D*0.8*(Math.pow((Tc+273)/100,4)-Math.pow((Ta+273)/100,4));
+  return Math.sqrt(Math.max(0,qc+qr-22.5)/8.688e-5);}
+const BOOK=amps(1.36,104);
+function gasAt(f){if(f<.5)return 24+5*Math.sin(f*60);const u=(f-.5)/.5;return u<=.7?24+190*(u/.7)*(u/.7):214+98*(u-.7)/.3;}
+
+function recompute(){
+  RT=TT.analyze(ones,wv(),S.step===3?S.ice:0);rate=TT.rating(ones,S.ice);
+  updatePanel();updateSay();
+}
+
+/* ---------- panel ---------- */
+function updatePanel(){
+  $('windOut').textContent=S.V+' mph';$('iceOut').textContent=S.ice+' in';$('tempOut').textContent=S.Tc+' F';
+  $('w4Out').textContent=S.W+' mph';$('airOut').textContent=S.air+' F';
+  $('sUtil').textContent=Math.round(RT.umax*100)+'%';$('sUtil').style.color=RT.umax>=1?'var(--bad)':'';
+  $('sUtil').parentNode.title='Hardest-working member: '+TT.members[RT.imax].name;
+  $('sSway').textContent=Math.hypot(RT.read[12],RT.read[13]).toFixed(1)+' in';
+  $('sRate').textContent=Math.round(rate)+' mph';
+  const D=sagD(S.Tc,0),c=ATT-D-DT[2],bad=c<REQ;
+  $('sSag').textContent=D.toFixed(1)+' ft';$('sClr').textContent=c.toFixed(1)+' ft';$('sClr').style.color=bad?'var(--bad)':'';
+  $('sClrOk').textContent=bad?'Too close':'OK';$('sClrOk').style.color=bad?'var(--bad)':'var(--ok)';
+  const live=amps(S.W,S.air),g=Math.round((live/BOOK-1)*100);
+  $('rBook').textContent=Math.round(BOOK/10)*10+' A';$('rLive').textContent=Math.round(live/10)*10+' A';
+  $('rGain').textContent=(g>0?'+':'')+g+'%';$('rGain').style.color=g<0?'var(--bad)':'var(--ok)';
+}
+const FLAGS=[
+  {at:.22,t:'Broken insulator',ok:true,w:[16,0,87]},
+  {at:.45,t:'Rust at a leg joint',ok:true,w:[TT.nodes[8].x,TT.nodes[8].y,30]},
+  {at:.68,t:'Possible cracked insulator',ok:false,w:[-16,0,87]},
+  {at:.9,t:'Damaged wire at the clamp',ok:true,w:[-16,0,75]}
+];
+const nFlags=()=>FLAGS.filter(f=>S.insp>=f.at).length;
+function updateFlags(){
+  const n=nFlags();$('review').disabled=!(S.inspected&&!S.reviewed);
+  $('flags').innerHTML=!n?'<div class="flag no"><span>No photos taken yet.</span></div>':FLAGS.slice(0,n).map(f=>
+    '<div class="flag '+(S.reviewed?(f.ok?'ok':'no'):'')+'"><b>Software flag: '+f.t+'</b><span>'+
+    (!S.reviewed?'Waiting for a person to review the photo.':f.ok?'Reviewer confirmed it. Work order sent to the crew.':'Reviewer: a shadow on the photo, no defect. Closed.')+'</span></div>').join('');
+}
+/* ---------- who does this today ---------- */
+const FACTS={
+ 1:[['The New York Power Authority (NYPA) has flown one quarter of its transmission lines with LiDAR every year since 2013.','T&D World, 2017, written by NYPA\'s GIS manager'],
+    ['A 2010 industry alert told line owners to check their ratings against actual field conditions. One utility\'s LiDAR survey had found over 100 places where wires hung too close to the ground that nobody knew about.','NERC Recommendation to Industry, 2010'],
+    ['PG&E flies two LiDAR planes about 700 hours a year for mapping, vegetation and ground movement.','Vertical Magazine, 2025']],
+ 2:[['NYPA says it "has created a digital twin of its transmission facilities": 3D models of the structures, power lines, terrain and nearby vegetation.','T&D World, 2017'],
+    ['In that twin, trees within 50 ft of the corridor that are tall enough to cause an outage are flagged as danger trees and sent to crews as work orders.','T&D World, 2017'],
+    ['Scan data flows into line design software (PLS-CADD) that finds wire positions and computes clearances and thermal ratings.','Bentley Systems product documentation'],
+    ['This twin is geometry. It knows where things are, not how stressed the steel is.','My reading of the sources','note']],
+ 3:[['Endeavour Energy in Australia uses its network twin to simulate which poles fail in high wind, across more than 430,000 poles.','T&D World, 2022, written by Endeavour Energy'],
+    ['After Hurricane Beryl, CenterPoint Energy began deploying the same kind of twin across Greater Houston to simulate hurricanes and floods and pick pole upgrades.','Renewable Energy World, 2024'],
+    ['After the 2022-23 floods, SA Power Networks checked 21,000 spans in 15 minutes and re-energized lines in 5 days, against an expected 3 weeks.','TechCrunch, 2024'],
+    ['Lattice tower models like this one are standard design tools, but they are built from drawings and checked against design storms. I found no utility that keeps one updated live.','Bentley; ASCE Civil Engineering, 2025','note']],
+ 4:[['NYPA\'s operations center opened in December 2017. By 2021 it tracked more than 63,000 data points on 283 generation and transmission assets.','POWER, 2018; NYPA press release, 2021'],
+    ['The 2019 catch: rising ethylene in a transformer (214, then 312 parts per million) exposed an overheated internal connection. It was repaired with no unplanned downtime. Online sensors sample three times a day. Manual oil tests were once or twice a year.','T&D World, 2020, written by NYPA engineers'],
+    ['NYPA reported over $5 million in avoided costs in the center\'s first five months, against about $7 million to build it. These are NYPA\'s own figures.','POWER, 2018'],
+    ['Line sensors: National Grid feeds live ratings from tower-mounted sensors on four New York lines to its control room. In the UK its first project raised capacity 31% on average. Great River Energy averaged 22.5% more in winter 2024.','Utility Dive, 2024; IEEE Spectrum, 2025; T&D World, 2025'],
+    ['At NYPA the line sensors are still pilots: tower-mounted sensors on 230 kV lines, weather stations at ten towers, and fiber sensing on 35 miles that locates ice and shaking wires to the nearest tower.','NYPA press releases, 2021; T&D World, 2024','note']],
+ 5:[['NYPA approved a $37.2 million, five-year drone program and now has 146 certified pilots. A March 2026 FAA waiver lets one pilot monitor up to four drones.','NYPA press releases, 2023 and 2026'],
+    ['NYPA selected Buzz Solutions software to flag faults in drone photos. The stated baseline accuracy is 85%, which is the vendor\'s number.','NYPA press release, 2022'],
+    ['PG&E did over 300,000 pole and tower drone inspections in 2024 and still flew about 30,000 helicopter hours. Drones add to helicopters. They have not replaced them.','Vertical Magazine, 2025'],
+    ['The old way: New York requires utilities to inspect all electric facilities at least once every five years, and PG&E climbs its less critical 500 kV towers once every 12 years.','NY Public Service Commission; PG&E procedure TD-8123P-100, 2024']]
+};
+const REFS=[
+ 'Bentley Systems. (n.d.). <em>PLS-CADD</em> and <em>TOWER</em> product pages. https://www.bentley.com/en/products/pls-cadd/',
+ 'Graham, L. (2011, January 21). LiDAR and the bulk power system. <em>LiDAR Magazine</em>. https://lidarmag.com/2011/01/21/lidar-and-the-bulk-power-system/',
+ 'Mostella, P. (2025, September 1). Digital twin technology bolsters electric utility engineering. <em>Civil Engineering</em> (ASCE). https://www.asce.org/publications-and-news/civil-engineering-source/civil-engineering-magazine/issues/magazine-issue/article/2025/09/digital-twin-technology-bolsters-electric-utility-engineering',
+ 'New York Power Authority. (2021, February 24). <em>Press release on remote monitoring through the iSOC</em>. https://www.nypa.gov/news/press-releases/2021/20210224-remote',
+ 'New York Power Authority. (2021, December 21). <em>Press release on LiDAR line sensors</em>. https://www.nypa.gov/News/Press-Releases/2021/20211221-LIDAR',
+ 'New York Power Authority. (2022, November 22). <em>Press release on AI review of drone photos</em>. https://www.nypa.gov/News/Press-Releases/2022/20221122-Drone',
+ 'New York Power Authority. (2023, July 26). <em>Press release on the drone program</em>. https://www.nypa.gov/News/Press-Releases/2023/20230726-drone',
+ 'New York Power Authority. (2026, March 13). <em>Press release on the FAA drone waiver</em>. https://www.nypa.gov/News/Press-Releases/2026/20260313-faa',
+ 'New York State Department of Public Service. (n.d.). <em>Electric service and safety standards</em>. https://dps.ny.gov/electric-service-and-safety-standards',
+ 'North American Electric Reliability Corporation. (2010, October 7). <em>Recommendation to industry: Consideration of actual field conditions in determination of facility ratings</em>. https://www.ercot.com/files/docs/2011/03/08/04_ratings_recommendation_to_industry_20100929final.pdf',
+ 'NYPA strives to become a digital utility. (2020, March 11). <em>T&amp;D World</em>. https://tdworld.com/smart-utility/article/21123703/nypa-strives-to-become-a-digital-utility',
+ 'NYPA uses line monitoring technology to protect power line health in winter. (2024, January 22). <em>T&amp;D World</em>. https://www.tdworld.com/overhead-transmission/article/21280251/nypa-uses-line-monitoring-technology-to-protect-power-line-health-in-winter',
+ 'One year later: Inside America\'s largest dynamic line rating deployment. (2025, September 9). <em>T&amp;D World</em>. https://tdworld.com/transmission-reliability/article/55314710/one-year-later-inside-americas-largest-dynamic-line-rating-deployment-with-great-river-energy',
+ 'Pacific Gas and Electric Company. (2024). <em>Transmission patrols and enhanced inspection frequency guidelines</em> (TD-8123P-100, Rev. 2). https://www.pge.com/assets/pge/docs/outages-and-safety/outage-preparedness-and-support/td-8123p-100-transmission-patrols-and-enhanced-inspection-frequency-guidelines.pdf',
+ 'Crews track danger trees in new mobile application. (2017, August 8). <em>T&amp;D World</em>. https://www.tdworld.com/electric-utility-operations/article/20969993/crews-track-danger-trees-in-new-mobile-application',
+ 'Rebuked for outages, Houston utility taps AI tools for resilience. (2024, October 9). <em>Renewable Energy World</em>. https://www.renewableenergyworld.com/td/rebuked-for-outages-houston-utility-taps-ai-tools-for-resilience/',
+ 'Ryan, S. (2022, July 11). Mitigate flood risk with digital twin technology. <em>T&amp;D World</em>. https://www.tdworld.com/disaster-response/article/21243732/mitigate-flood-risk-with-digital-twin-technology',
+ 'Shu, C. (2024, February 15). Neara uses AI to protect utilities from extreme weather. <em>TechCrunch</em>. https://techcrunch.com/2024/02/15/neara-ai/',
+ 'LineVision operationalizes dynamic line ratings in New York. (2024, May 9). <em>Utility Dive</em> (press release). https://www.utilitydive.com/press-release/20240508-linevision-operationalizes-dynamic-line-ratings-in-new-york-to-increase-tra-1',
+ 'Dynamic line rating and grid congestion. (2025, August 13). <em>IEEE Spectrum</em>. https://spectrum.ieee.org/dynamic-line-rating-grid-congestion',
+ 'How Pacific Gas and Electric Company uses unmanned aircraft to augment services in California. (2025, November 12). <em>Vertical Magazine</em>. https://verticalmag.com/features/how-pacific-gas-and-electric-company-uses-unmanned-aircraft-to-augment-services-in-california/'
+];
+function updatePill(){const pill=$('pill'),bad=S.fault!=null&&gasAt(S.fault)>BAND;pill.hidden=S.step!==4;
+  pill.className='pill '+(bad?'bad':'');pill.textContent=bad?'Transformer flagged: gas rising':'Equipment matches what is expected';}
+function updateOps(){
+  $('opsTitle').textContent=S.step===4?'Operations center: is the equipment behaving as expected?':'Who does this today';
+  $('chart').hidden=S.step!==4;updatePill();if(S.step===4)drawChart();
+  $('facts').innerHTML=FACTS[S.step].map(f=>'<li'+(f[2]?' class="note"':'')+'><span></span><cite></cite></li>').join('');
+  [...$('facts').children].forEach((li,i)=>{li.firstChild.textContent=FACTS[S.step][i][0];li.lastChild.textContent=FACTS[S.step][i][1];});
+}
+function drawChart(){
+  const w=960,h=230,l=46,r=12,t=12,b=26,X=f=>l+f*(w-l-r),Y=v=>t+(1-v/350)*(h-t-b),end=S.fault==null?.5:S.fault;
+  let d='';for(let i=0;i<=120;i++){const f=i/120;if(f>end)break;d+=(i?'L':'M')+X(f).toFixed(1)+' '+Y(gasAt(f)).toFixed(1);}
+  const dot=(f,txt)=>end>=f?'<circle cx="'+X(f)+'" cy="'+Y(gasAt(f))+'" r="4.5" fill="var(--bad)"/><text x="'+(X(f)-8)+'" y="'+(Y(gasAt(f))-8)+'" text-anchor="end" font-size="13" font-weight="600" fill="var(--bad)">'+txt+'</text>':'';
+  const fx=.652;
+  $('chartSvg').innerHTML='<svg viewBox="0 0 '+w+' '+h+'" role="img" aria-label="Transformer gas reading over time against the expected band" font-family="Instrument Sans,sans-serif" fill="currentColor">'+
+    '<rect x="'+l+'" y="'+Y(BAND)+'" width="'+(w-l-r)+'" height="'+(Y(0)-Y(BAND))+'" fill="var(--ok)" opacity=".16"/>'+
+    [0,100,200,300].map(v=>'<line x1="'+l+'" x2="'+(w-r)+'" y1="'+Y(v)+'" y2="'+Y(v)+'" stroke="currentColor" opacity=".14"/><text x="'+(l-6)+'" y="'+(Y(v)+4)+'" text-anchor="end" font-size="11.5" opacity=".7">'+v+'</text>').join('')+
+     '<text x="'+(l+6)+'" y="'+(Y(BAND)-7)+'" font-size="12.5" fill="var(--ok)" font-weight="600">expected for a healthy transformer</text>'+
+    '<line x1="'+X(.08)+'" x2="'+X(.08)+'" y1="'+t+'" y2="'+Y(0)+'" stroke="currentColor" stroke-dasharray="4 4" opacity=".5"/><text x="'+(X(.08)+6)+'" y="'+(t+12)+'" font-size="11.5" opacity=".75">last manual oil test (next one is months away)</text>'+
+    (end>=fx?'<line x1="'+X(fx)+'" x2="'+X(fx)+'" y1="'+(t+22)+'" y2="'+Y(0)+'" stroke="var(--bad)" stroke-width="1.5"/><text x="'+(X(fx)-6)+'" y="'+(t+36)+'" text-anchor="end" font-size="12.5" font-weight="600" fill="var(--bad)">flagged here</text>':'')+
+    '<path d="'+d+'" fill="none" stroke="var(--twin)" stroke-width="2.4" stroke-linejoin="round"/>'+dot(.85,'214 ppm')+dot(1,'312 ppm')+
+    '<text x="'+l+'" y="'+(h-6)+'" font-size="11.5" opacity=".7">time, online sensor sampling three times a day</text><text x="12" y="'+(t+4)+'" font-size="11.5" opacity=".7">ppm</text></svg>';
+}
+function updateSay(){
+  const el=$('say'),u=Math.round(RT.umax*100);let t,c='';
+  if(S.phase==='intro')t='Press Start, then keep pressing the blue button. Each press is one beat of the story.';
+  else if(S.phase==='impact'){t='The takeaway: utilities already run digital twins, and each one answers one narrow question. The tower structure is the piece still missing.';c='real';}
+  else if(S.step===1)t=S.flying?'The laser measures everything it hits: steel, wires, trees and ground.':S.flown?'The scan is sorted into four kinds of points: structure, wires, vegetation and ground. It is still only a picture.':'This is one stretch of transmission line the way a laser scanner sees it. Fly the scan to capture it.';
+  else if(S.step===2){const D=sagNow(),k=clr();
+    if(k<REQ){c='bad';t='At '+S.Tc+' F the wire sags '+D.toFixed(0)+' ft and is only '+k.toFixed(0)+' ft above the tree. The twin flags it as a danger tree before it causes an outage.';}
+    else t='The twin is the line in 3D: towers, wires, ground and trees. At '+S.Tc+' F the wire sags '+D.toFixed(0)+' ft and clears the tree by '+k.toFixed(0)+' ft.';}
+  else if(S.step===3){
+    if(u>=100){c='bad';t='In this storm the hardest-working piece of steel is past its limit. The twin shows where the line would fail first.';}
+    else t='At '+S.V+' mph'+(S.ice>0?' with '+S.ice+' in of ice':'')+' the hardest-working piece of steel is using '+u+'% of its strength. Blue is relaxed, red is at its limit.';}
+  else if(S.step===4){
+    if(S.fault==null){const live=amps(S.W,S.air),g=Math.round((live/BOOK-1)*100);
+      t='Sensors report the weather at the wire. Right now the line can safely carry '+Math.round(live/10)*10+' amps, '+Math.abs(g)+'% '+(g>=0?'more':'less')+' than its fixed book rating.';if(g<0)c='bad';}
+    else if(gasAt(S.fault)>BAND){c='bad';t='The operations center compares each reading with what healthy equipment should show. This transformer has left its normal band, so it is flagged months before the next manual test.';}
+    else t='The operations center is watching a transformer. So far its readings match what is expected.';}
+  else{const n=nFlags();
+    if(S.reviewed){c='real';t='3 real defects go to the crew as work orders. 1 was a false alarm. The software narrows the search and a person decides.';}
+    else if(S.inspected)t=n+' photos were flagged by the software. A person still checks each one.';
+    else if(S.inspecting)t='The drone photographs every part of the tower. Software sorts the photos and flags possible defects.';
+    else t='A drone can photograph the tower up close, so nobody has to climb it.';}
+  el.textContent=t;$('sayBox').className='say '+c;updateGuide();
+}
+/* ---------- one-button walkthrough ---------- */
+let rampT=0;
+const SL={V:'wind',Tc:'temp'};
+function setV(k,v){S[k]=v;$(SL[k]).value=v;recompute();}
+function endRamp(){if(S.ramp){const r=S.ramp;S.ramp=null;setV(r.k,r.to);}}
+const OVER={
+ intro:'<h2>How do power companies use digital twins today?</h2><p>A digital twin is a computer model of a real asset that is kept current with data from that asset. A scan gives it shape. Sensors and inspections keep it up to date.</p><p>Transmission lines are a natural fit. They run for hundreds of miles, mostly far from roads, and were checked for decades by crews walking, climbing and flying past on a schedule.</p><p class="small">This model shows five things utilities already do, on one stretch of line. Under the model, a card names who does each one and the source. Press Start.</p>',
+ impact:'<h2>So what changes?</h2><p>The line is checked against a model all the time, not only on the day a crew visits.</p><div class="cols"><div><h3>Economic</h3><p>NYPA reported over $5 million in avoided costs in five months from an operations center that cost about $7 million. A transformer caught early is a planned repair, not an outage.</p></div><div><h3>Environmental</h3><p>Fewer helicopter flights over remote corridors. Live ratings move 20 to 30% more power through lines that already exist, which means fewer new corridors cut through forest.</p></div><div><h3>Sociocultural</h3><p>Less tower climbing means less risk for line workers. Flooded towns got power back in 5 days, not 3 weeks. Line workers are becoming drone pilots: NYPA has trained 146.</p></div></div><p class="small"><strong>What is still missing:</strong> none of these twins knows how stressed the tower steel is right now. Tower models are built from drawings and are not updated from sensors. A 2024 review calls digital twins of civil structures "still considered in their stages of infancy" (Sakr and Sadhu, 2024). That is the next step. Sources for every number are on the fact cards and in the Check-in plan tab.</p>'
+};
+function showOver(){const o=$('over');o.hidden=S.phase==='run';if(S.phase!=='run')$('ocard').innerHTML=OVER[S.phase];}
+function reset(){
+  S.flown=S.heated=S.faulting=S.inspecting=S.inspected=S.reviewed=false;S.fault=null;S.insp=0;S.ramp=null;wasBad=false;
+  S.Tc=60;$('temp').value=60;S.V=90;$('wind').value=90;S.ice=0;$('ice').value=0;S.phase='intro';S.t0=null;setStep(1);showOver();updateSay();
+}
+function guide(){
+  if(S.phase==='intro')return{label:'Start',done:0,run:()=>{S.phase='run';S.t0=performance.now();showOver();updateSay();}};
+  if(S.phase==='impact')return{label:'Start over',done:7,run:reset};
+  const d=S.step;
+  if(d===1)return S.flying?{label:'Scanning...',done:d,run:null}:S.flown?{label:'Next: build the line twin',done:d,run:()=>{setStep(2);$('build').click();}}
+    :{label:'Next: fly the scan',done:d,run:()=>$('fly').click()};
+  if(d===2)return S.heated?{label:'Next: run a storm on the twin',done:d,run:()=>{setStep(3);if(reduce)setV('V',90);else{setV('V',0);S.ramp={k:'V',to:90,inc:5};}}}
+    :{label:'Next: heat the wire on a hot day',done:d,run:()=>{S.heated=true;if(reduce)setV('Tc',200);else S.ramp={k:'Tc',to:200,inc:5};updateSay();}};
+  if(d===3)return{label:'Next: switch on live monitoring',done:d,run:()=>setStep(4)};
+  if(d===4)return S.faulting?{label:'Watching...',done:d,run:null}:S.fault==null?{label:'Next: check the equipment',done:d,run:()=>$('equip').click()}
+    :{label:'Next: send the inspection drone',done:d,run:()=>{setStep(5);$('inspect').click();}};
+  if(S.inspecting)return{label:'Inspecting...',done:d,run:null};
+  if(!S.inspected)return{label:'Next: send the inspection drone',done:d,run:()=>$('inspect').click()};
+  if(!S.reviewed)return{label:'Next: a person reviews the flags',done:d,run:()=>$('review').click()};
+  return{label:'Next: so what?',done:6,run:()=>{S.phase='impact';showOver();updateSay();}};
+}
+function updateGuide(){const g=guide(),n=$('next');n.textContent=g.label;n.disabled=!g.run;$('back').disabled=S.step===1&&S.phase==='run'||S.phase==='intro';
+  const cur=S.phase==='impact'?6:g.done;[...$('pips').children].forEach((li,i)=>{li.className=i<cur||g.done===7?'done':i===cur?'cur':'';});}
+$('next').onclick=()=>{const g=guide();if(g.run)g.run();};
+$('back').onclick=()=>{if(S.phase==='impact'){S.phase='run';showOver();updateSay();}else setStep(S.step-1);};
+function tick(){const el=$('timer');if(S.t0==null){el.textContent='0:00';el.className='timer';return;}
+  const sec=Math.floor((performance.now()-S.t0)/1000);el.textContent=Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0');el.className='timer'+(sec>360?' bad':sec>=300?' ok':'');}
+setInterval(tick,500);
+$('present').onclick=()=>{const on=document.body.classList.toggle('present');$('present').textContent=on?'Exit':'Present';
+  try{const p=on?document.documentElement.requestFullscreen():document.fullscreenElement&&document.exitFullscreen();if(p&&p.catch)p.catch(()=>{});}catch(e){}
+  location.hash='#model';setTimeout(resize,60);};
+const TAGS=['LiDAR scan of the line','3D line twin: geometry','Storm test on the twin','Live monitoring','Drone inspection'];
+const sw=(c,t)=>'<span><i class="sw" style="background:'+c+'"></i>'+t+'</span>';
+function setStep(n){
+  endRamp();
+  S.step=Math.max(1,Math.min(5,n));
+  document.querySelectorAll('.steps button').forEach(b=>b.setAttribute('aria-selected',b.dataset.step==S.step));
+  document.querySelectorAll('.body').forEach(b=>b.classList.toggle('on',b.dataset.step==S.step));
+  const tag=$('tag');tag.className='tag'+(S.step>1?' twin':'');tag.textContent=TAGS[S.step-1];
+  $('hud').innerHTML=[sw('var(--real)','structure')+sw('var(--ink)','wires')+sw(GREEN,'vegetation')+sw('var(--muted)','ground')+'<span>Drag to rotate</span>',
+    '<span>Sag and tree height are drawn to scale. The 1,000 ft span is squeezed to fit.</span><span>Drag to rotate</span>',
+    '<span>Strength used <span class="ramp"></span> 0 to 100%</span><span>Sway drawn '+EXAG+'x actual</span><span>Drag to rotate, point at a member</span>',
+    '<span>Moving dots are data on its way to the operations center</span><span>Drag to rotate</span>',
+    sw('var(--real)','software flag')+sw('var(--bad)','confirmed by a person')+sw('var(--muted)','false alarm')+'<span>Drag to rotate</span>'][S.step-1];
+  if(S.step===2&&S.build<1&&!S.building)S.build=1;
+  showPhotos();updateOps();updateFlags();recompute();
+}
+
+/* ---------- real-world photos ---------- */
+const WM=(who)=>'Photo: '+who+', Wikimedia Commons, CC0 (public domain)';
+const ROW={src:'photos/row.jpg',alt:'Steel lattice transmission towers along a grassy right-of-way',cred:WM('Z3lvs')},
+  TWR={src:'photos/tower.jpg',alt:'A steel lattice tower with X bracing and a cross-arm against a blue sky',cred:WM('HighVoltage 5576')},
+  INS={src:'photos/inside.jpg',alt:'View straight up the inside of a lattice tower with a climbing ladder',cred:WM('HighVoltage 5576')};
+const ph=(p,cap)=>Object.assign({cap},p);
+const PHOTOS={
+ 1:[ph(ROW,'A transmission right-of-way in Ellicott City, Maryland. One scanning flight captures the towers, the wires, the ground and the tree line together.'),
+    ph(TWR,'The kind of tower in the model: four legs, X bracing, cross-arms and insulators holding the wires.')],
+ 2:[ph(ROW,'The tree line beside the corridor is what the clearance check watches. Wires hang lowest in the middle of each span.'),
+    ph(TWR,'Each wire hangs from an insulator at a known height. The twin records that height and how far the wire sags below it.')],
+ 3:[ph(TWR,'Wind and ice load every piece of steel in the tower, and the wires pull on the cross-arms.'),
+    ph(ROW,'A storm hits every structure on the line at once. A twin can check all of them against the same storm.')],
+ 4:[ph(TWR,'Line sensors bolt to the body of a tower like this one and watch the wires without touching them.'),
+    ph(ROW,'Live ratings matter most on long lines like this one that are already carrying all the power their book rating allows.')],
+ 5:[ph(INS,'The view a climbing inspector has, looking up the inside of a lattice tower. Drone inspection cuts how often someone has to make this climb.'),
+    ph(TWR,'One cracked insulator among dozens is easy to miss from the ground.')]
+};
+function showPhotos(){
+  $('rw').innerHTML=PHOTOS[S.step].map((p,i)=>'<button type="button" class="ph" data-i="'+i+'"><img src="'+p.src+'" alt="'+p.alt+'" loading="lazy"><span></span></button>').join('');
+  $('rw').querySelectorAll('.ph').forEach((b,i)=>{b.lastChild.textContent=PHOTOS[S.step][i].cap;b.onclick=()=>openPhoto(PHOTOS[S.step][i]);});
+}
+function openPhoto(p){$('lbImg').src=p.src;$('lbImg').alt=p.alt;$('lbCap').textContent=p.cap;$('lbCred').textContent=p.cred;$('lb').hidden=false;}
+$('lb').onclick=()=>{$('lb').hidden=true;};
+document.addEventListener('keydown',e=>{if(e.key==='Escape')$('lb').hidden=true;});
+
+/* ---------- canvas ---------- */
+const cv=$('cv'),ctx=cv.getContext('2d'),stage=$('stage');
+let W=0,H=0,dpr=1,col={},segs=[];
+function css(v){return getComputedStyle(document.documentElement).getPropertyValue(v).trim();}
+function readColors(){for(const k of['bg','ink','muted','line','twin','real','ok','bad','u0'])col[k]=css('--'+k);col.panel=css('--solid');
+  const h=col.u0.replace('#','');col.u0rgb=[0,2,4].map(i=>parseInt(h.substr(i,2),16));}
+function resize(){dpr=Math.min(2,devicePixelRatio||1);W=stage.clientWidth;H=stage.clientHeight;cv.width=W*dpr;cv.height=H*dpr;}
+new ResizeObserver(resize).observe(stage);
+new MutationObserver(readColors).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',readColors);
+const STOPS=PR?[[0,[96,170,120]],[0.4,[236,196,40]],[0.7,[245,120,40]],[1,[214,28,48]]]:[[0,null],[0.25,[31,138,158]],[0.6,[224,154,26]],[1,[208,49,45]]];
+function utilColor(u,a){
+  u=Math.max(0,Math.min(1,u));let i=1;while(i<3&&u>STOPS[i][0])i++;
+  const A=STOPS[i-1],B=STOPS[i],ca=A[1]||col.u0rgb,cb=B[1],t=(u-A[0])/(B[0]-A[0]);
+  return 'rgba('+ca.map((v,k)=>Math.round(v+(cb[k]-v)*t)).join(',')+','+a+')';
+}
+function proj(x,y,z){const c=Math.cos(S.yaw),s=Math.sin(S.yaw),X=x*c-y*s,D=x*s+y*c;
+  const sc=scl();return [(PR?W*0.46:W/2)+X*sc,H*(PR?0.8:0.88)-(z*CP+D*SP)*sc,D];}
+function pos(n,defl){const p=TT.nodes[n];if(!defl)return proj(p.x,p.y,p.z);
+  const u=RT.u,k=EXAG/12;return proj(p.x+u[3*n]*k,p.y+u[3*n+1]*k,p.z+u[3*n+2]*k);}
+function line(a,b){ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke();}
+function draw(){
+  ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);
+  const st=S.step,defl=st===3||st===4,w=wv();
+  ground();
+  ctx.strokeStyle=col.line;ctx.lineWidth=1;
+  for(const r of[14,26]){ctx.beginPath();for(let i=0;i<=48;i++){const t=i/48*6.283,p=proj(r*Math.cos(t),r*Math.sin(t),0);i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]);}ctx.stroke();}
+  ctx.fillStyle=col.muted;ctx.font='500 12px "Instrument Sans",sans-serif';ctx.textAlign='center';
+  const pn=proj(0,30,0);if(!PR)ctx.fillText('N',pn[0],pn[1]+4);
+  if(defl&&w>0){const a=proj(-34*TT.WX,-34*TT.WY,0),b=proj(-19*TT.WX,-19*TT.WY,0);
+    ctx.strokeStyle=col.ink;ctx.fillStyle=col.ink;ctx.lineWidth=2.5;line(a,b);
+    const an=Math.atan2(b[1]-a[1],b[0]-a[0]);ctx.beginPath();ctx.moveTo(b[0],b[1]);
+    ctx.lineTo(b[0]-10*Math.cos(an-.45),b[1]-10*Math.sin(an-.45));ctx.lineTo(b[0]-10*Math.cos(an+.45),b[1]-10*Math.sin(an+.45));ctx.fill();
+    if(!PR)ctx.fillText('Wind '+w+' mph',a[0],a[1]-10);}
+  /* point cloud, colored by class once the flight is done */
+  if(st<=2&&!PR){const cls=st===1&&S.flown&&S.scan>=1,cc=[col.real,col.ink,GREEN,col.muted];ctx.fillStyle=col.real;ctx.globalAlpha=st===1?0.85:0.22;let n=0;
+    for(const p of pts){if(p[3]>S.scan)continue;n++;if(cls)ctx.fillStyle=cc[p[4]];const q=proj(p[0],p[1],p[2]);ctx.fillRect(q[0]-0.8,q[1]-0.8,1.7,1.7);}
+    ctx.globalAlpha=1;if(st===1)$('npts').textContent=n.toLocaleString();}
+  if(st===1){const sp=S.scan,t=sp*18.85,z=6+sp*100,d=proj(30*Math.cos(t),30*Math.sin(t),z);
+    drawDrone(d,[proj(0,0,z+3),proj(0,0,z-15)],S.flying,'LiDAR scan');}
+  segs=[];
+  if(st>=2){
+    drawSite(st,defl);
+    const P=TT.nodes.map((_,i)=>pos(i,defl));
+    const mid=m=>{const mb=TT.members[m];return [(P[mb.a][0]+P[mb.b][0])/2,(P[mb.a][1]+P[mb.b][1])/2];};
+    const order=TT.members.map((mb,i)=>[i,(P[mb.a][2]+P[mb.b][2])/2]).sort((a,b)=>b[1]-a[1]);
+    ctx.lineCap='round';
+    for(const [i,d] of order){
+      const mb=TT.members[i],a=P[mb.a],b=P[mb.b];
+      if(st===2&&(TT.nodes[mb.a].z+TT.nodes[mb.b].z)/200>S.build)continue;
+      const al=0.5+0.5*(1-(d+17)/34),leg=mb.g[0]==='l';
+      ctx.lineWidth=leg?3.2:1.7;if(PR&&st===3){const u=RT.util[i];ctx.lineWidth=(leg?4:2.4)+(u>0.6?2.5:u>0.4?1:0);}
+      if(st===3){ctx.globalAlpha=1;ctx.strokeStyle=utilColor(RT.util[i],PR?1:al);}
+      else{ctx.strokeStyle=col.twin;ctx.globalAlpha=al;}
+      line(a,b);segs.push([i,a,b]);
+    }
+    ctx.globalAlpha=1;
+    if(st===2){ctx.fillStyle=col.ink;TT.nodes.forEach((n,i)=>{if(n.z/100<=S.build){ctx.beginPath();ctx.arc(P[i][0],P[i][1],2.2,0,6.283);ctx.fill();}});}
+    else{ctx.fillStyle=col.muted;for(const q of P){ctx.beginPath();ctx.arc(q[0],q[1],1.8,0,6.283);ctx.fill();}}
+    if(st===2&&S.build>=1&&!PR){clearance();labels2(P,defl);}
+    if(st===3){if(S.hover>=0){const mb=TT.members[S.hover];ctx.strokeStyle=col.ink;ctx.lineWidth=7;ctx.globalAlpha=.45;line(P[mb.a],P[mb.b]);ctx.globalAlpha=1;}
+      if(!PR){clearance();labels3(P,mid,defl);}}
+    if(st===4)monitor(defl);
+    if(PR)pmDraw(P,mid,defl);
+    else if(st===5){const sp=S.insp,t=sp*12.57+1,z=28+64*sp,d=proj(27*Math.cos(t),27*Math.sin(t),z);
+      flagsDraw();drawDrone(d,[proj(0,0,z+8),proj(0,0,z-8)],S.inspecting,'Inspection drone');}
+  }
+  if(defl)streaks();
+}
+
+/* ---------- site detail, instruments and labels ---------- */
+let phase=reduce?0.4:0,spinA=0,wphase=0;
+function xyz(n,defl){const p=TT.nodes[n];if(!defl)return [p.x,p.y,p.z];const u=RT.u,k=EXAG/12;return [p.x+u[3*n]*k,p.y+u[3*n+1]*k,p.z+u[3*n+2]*k];}
+function lerp3(a,b,t){return [a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t];}
+function P3(v){return proj(v[0],v[1],v[2]);}
+function topCenter(defl){return lerp3(xyz(32,defl),xyz(34,defl),.5);}
+function peak(defl){const tc=topCenter(defl);return [tc[0],tc[1],tc[2]+6];}
+function att(t,defl){const p=xyz(t,defl);return [p[0],p[1],p[2]-5];}
+function scl(){return PR?Math.min(H*0.7/116,W/36):Math.min(H*0.8/116,W/50);}
+function legPoint(c,z,defl){let i=0;while(i<7&&TT.LV[i+1]<z)i++;return lerp3(xyz(i*4+c,defl),xyz(i*4+4+c,defl),(z-TT.LV[i])/(TT.LV[i+1]-TT.LV[i]));}
+function spanPt(v,x1,z1,sag,dir,t){return proj(v[0]+(x1-v[0])*t,v[1]+dir*SPANV*t,v[2]+(z1-v[2])*t-4*sag*t*(1-t));}
+/* one wire from the (swaying) attachment point v to the next tower, then fading out past it */
+function span(v,x1,z1,sag,dir,balls){
+  const iced=S.ice>0&&S.step===3;ctx.lineWidth=1.3+(iced?S.ice*2.4:0);ctx.strokeStyle=iced?ICE:col.muted;
+  if(PR&&!balls&&PR.stage>=2){const k=Math.max(0,Math.min(1,(S.Tc-60)/140));ctx.strokeStyle=k>0?'rgb('+Math.round(148+92*k)+','+Math.round(164-26*k)+','+Math.round(179-119*k)+')':col.muted;ctx.lineWidth=1.6+1.6*k;}
+  ctx.globalAlpha=.9;ctx.beginPath();for(let i=0;i<=24;i++){const q=spanPt(v,x1,z1,sag,dir,i/24);i?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1]);}ctx.stroke();
+  let prev=spanPt(v,x1,z1,sag,dir,1);for(let i=1;i<=10;i++){const t=i/20,q=proj(x1,dir*SPANV*(1+t),z1-4*sag*t*(1-t));ctx.globalAlpha=.9*(1-i/10);line(prev,q);prev=q;}
+  ctx.globalAlpha=1;
+  if(balls)for(const t of[.3,.5,.7]){const q=spanPt(v,x1,z1,sag,dir,t);ctx.fillStyle=BALL;ctx.beginPath();ctx.arc(q[0],q[1],4,0,6.283);ctx.fill();}
+  else{ctx.strokeStyle=col.ink;ctx.lineWidth=3;line(spanPt(v,x1,z1,sag,dir,.035),spanPt(v,x1,z1,sag,dir,.05));}
+}
+function ground(){
+  ctx.lineWidth=1;ctx.strokeStyle=col.line;
+  const seg=(ax,ay,bx,by)=>{const al=1-Math.hypot((ax+bx)/2,(ay+by)/2)/190;if(al<=0)return;ctx.globalAlpha=al;line(proj(ax,ay,0),proj(bx,by,0));};
+  for(let g=-180;g<=180;g+=20)for(let k=-180;k<180;k+=20){seg(g,k,g,k+20);seg(k,g,k+20,g);}
+  ctx.globalAlpha=1;
+}
+function tree(t,al,c){if(al<=0)return;const sc=scl(),b=proj(t[0],t[1],0),m=proj(t[0],t[1],t[2]*.25),top=proj(t[0],t[1],t[2]),w=t[2]*.26*sc;
+  ctx.globalAlpha=al;ctx.fillStyle=c;ctx.strokeStyle=col.muted;ctx.lineWidth=1.5;line(b,m);ctx.beginPath();ctx.moveTo(top[0],top[1]);ctx.lineTo(m[0]-w,m[1]);ctx.lineTo(m[0]+w,m[1]);ctx.closePath();ctx.fill();ctx.globalAlpha=1;}
+function trees(a0){for(const t of TREES)tree(t,(1-Math.hypot(t[0],t[1])/205)*.6*a0,GREEN);
+  tree(DT,.95*a0,(PR?PR.stage>=2:(S.step===2||S.step===3))&&clr()<REQ?col.bad:GREEN);}
+function neighbours(a0){ctx.strokeStyle=col.u0;ctx.lineWidth=1.1;ctx.globalAlpha=.8*a0;
+  for(const dir of[-1,1]){ctx.beginPath();
+    for(const mb of TT.members){const a=TT.nodes[mb.a],b=TT.nodes[mb.b],p=proj(a.x,a.y+dir*SPANV,a.z),q=proj(b.x,b.y+dir*SPANV,b.z);ctx.moveTo(p[0],p[1]);ctx.lineTo(q[0],q[1]);}
+    for(const n of[32,33,34,35]){const a=TT.nodes[n],p=proj(a.x,a.y+dir*SPANV,a.z),q=proj(0,dir*SPANV,106);ctx.moveTo(p[0],p[1]);ctx.lineTo(q[0],q[1]);}
+    ctx.stroke();}
+  ctx.globalAlpha=1;}
+function drawSite(st,defl){
+  const a0=st===2?S.build:1,id=(i,c)=>i*4+c,sq=[[-1.8,-1.8],[1.8,-1.8],[1.8,1.8],[-1.8,1.8]],D=sagNow();
+  trees(a0);neighbours(a0);
+  /* concrete footings */
+  ctx.globalAlpha=a0;ctx.lineWidth=1;ctx.strokeStyle=col.muted;
+  for(let c=0;c<4;c++){const p=TT.nodes[c];
+    for(const z of[-1.2,0.5]){ctx.beginPath();sq.forEach((o,k)=>{const q=proj(p.x+o[0],p.y+o[1],z);k?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1]);});ctx.closePath();ctx.fillStyle=col.line;ctx.fill();ctx.stroke();}
+    for(const o of sq)line(proj(p.x+o[0],p.y+o[1],-1.2),proj(p.x+o[0],p.y+o[1],0.5));}
+  /* secondary bracing in the lower four panels: ties each X crossing back to the legs */
+  ctx.strokeStyle=col.u0;ctx.lineWidth=1;ctx.globalAlpha=.8;
+  for(let i=0;i<4;i++){if(st===2&&(TT.LV[i]+TT.LV[i+1])/200>S.build)continue;
+    const hb=TT.nodes[id(i,0)].x,ht=TT.nodes[id(i+1,0)].x,t=hb/(hb+ht);
+    for(let c=0;c<4;c++){const c2=(c+1)%4,X=P3(lerp3(xyz(id(i,c),defl),xyz(id(i+1,c2),defl),t));
+      for(const k of[c,c2])line(X,P3(lerp3(xyz(id(i,k),defl),xyz(id(i+1,k),defl),t)));}}
+  ctx.globalAlpha=1;
+  /* insulator strings */
+  for(const t of TT.tips){const p=xyz(t,defl);ctx.globalAlpha=a0;ctx.strokeStyle=col.ink;ctx.fillStyle=col.ink;ctx.lineWidth=1;line(P3(p),proj(p[0],p[1],p[2]-5));
+    for(let i=0;i<6;i++){const q=proj(p[0],p[1],p[2]-1-i*0.7);ctx.beginPath();ctx.ellipse(q[0],q[1],3.6,1.5,0,0,6.283);ctx.fill();}}
+  ctx.globalAlpha=1;
+  if(a0<1)return;
+  /* earth-wire peak, conductors and shield wire running to the next towers */
+  const pk=peak(defl);
+  ctx.strokeStyle=st===3?col.u0:col.twin;ctx.lineWidth=1.6;for(const n of[32,33,34,35])line(P3(xyz(n,defl)),P3(pk));
+  for(const dir of[-1,1]){
+    for(const t of TT.tips)span(att(t,defl),TT.nodes[t].x,TT.nodes[t].z-5,D,dir,false);
+    span(pk,0,106,D*.6,dir,true);}
+  /* climbing bolts up the SE leg and a warning sign on the south face */
+  ctx.strokeStyle=col.ink;ctx.lineWidth=1.2;
+  for(let z=10,k=0;z<68;z+=2.5,k++){const v=legPoint(3,z,defl);line(P3(v),proj(v[0]+(k%2?.9:-.9),v[1],v[2]));}
+  const hb=TT.nodes[0].x,ht=TT.nodes[4].x,X=P3(lerp3(xyz(2,defl),xyz(7,defl),hb/(hb+ht)));
+  ctx.fillStyle='#f2c230';ctx.fillRect(X[0]-7,X[1]-5,14,10);ctx.lineWidth=1;ctx.strokeRect(X[0]-7,X[1]-5,14,10);
+  ctx.fillStyle=col.ink;ctx.fillRect(X[0]-.8,X[1]-3,1.6,4);ctx.fillRect(X[0]-.8,X[1]+2,1.6,1.4);
+}
+/* dimension line from the top of the danger tree up to the wire above it */
+function clearance(){const D=sagNow(),k=ATT-D-DT[2],a=proj(DT[0],DT[1],DT[2]),b=proj(DT[0],DT[1],ATT-D),c=k<REQ?col.bad:col.ok;
+  ctx.strokeStyle=c;ctx.lineWidth=2;line(a,b);line([a[0]-6,a[1]],[a[0]+6,a[1]]);line([b[0]-6,b[1]],[b[0]+6,b[1]]);
+  if(k<REQ){ctx.globalAlpha=.5;ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(a[0],a[1],12+3*Math.sin(performance.now()/180),0,6.283);ctx.stroke();ctx.globalAlpha=1;}
+  return [(a[0]+b[0])/2,(a[1]+b[1])/2];}
+function weather(defl){const tc=topCenter(defl),b=proj(tc[0],tc[1],tc[2]+6),q=proj(tc[0],tc[1],tc[2]+10);
+  ctx.strokeStyle=col.ink;ctx.fillStyle=col.ink;ctx.lineWidth=1.5;line(b,q);
+  for(let k=0;k<3;k++){const a=spinA+k*2.094,e=[q[0]+Math.cos(a)*9,q[1]+Math.sin(a)*3];line(q,e);ctx.beginPath();ctx.arc(e[0],e[1],2.4,0,6.283);ctx.fill();}
+  return q;}
+/* industrial quadcopter with a LiDAR payload slung underneath: boxy body, four arms with motor pods and
+   prop discs, splayed landing legs on skids, and a laser fan sweeping the tower */
+function drawDrone(d,fan,active,label){
+  const x=d[0],y=d[1],dark=col.ink,rr=(a,b,w,h,r)=>{ctx.beginPath();ctx.roundRect(a,b,w,h,r);ctx.fill();};
+  if(active){const sw=.5+.5*Math.sin(performance.now()/90),f=[fan[0][0]+(fan[1][0]-fan[0][0])*sw,fan[0][1]+(fan[1][1]-fan[0][1])*sw];
+    ctx.fillStyle=col.real;ctx.globalAlpha=.14;ctx.beginPath();ctx.moveTo(x,y+37);ctx.lineTo(fan[0][0],fan[0][1]);ctx.lineTo(fan[1][0],fan[1][1]);ctx.closePath();ctx.fill();
+    ctx.strokeStyle=col.real;ctx.globalAlpha=.8;ctx.lineWidth=1.2;line([x,y+37],f);ctx.globalAlpha=1;}
+  ctx.save();ctx.translate(x,y);ctx.scale(1.5,1.5);ctx.translate(-x,-y);ctx.lineCap='round';
+  /* rear arms, pods and props sit higher and smaller to give a three-quarter view */
+  const arms=[[-22,-11,.72],[22,-11,.72],[-38,-1,1],[38,-1,1]];
+  for(const [ax,ay,k] of arms){
+    ctx.strokeStyle=dark;ctx.lineWidth=3*k;line([x+(ax>0?7:-7),y-2],[x+ax,y+ay]);
+    ctx.fillStyle=dark;rr(x+ax-3.5*k,y+ay-8*k,7*k,10*k,2);
+    ctx.globalAlpha=.2;ctx.beginPath();ctx.ellipse(x+ax,y+ay-9*k,19*k,4.2*k,0,0,6.283);ctx.fill();
+    ctx.globalAlpha=.55;ctx.lineWidth=1.4;const a=performance.now()/40+ax;line([x+ax-Math.cos(a)*19*k,y+ay-9*k-Math.sin(a)*1.2],[x+ax+Math.cos(a)*19*k,y+ay-9*k+Math.sin(a)*1.2]);ctx.globalAlpha=1;}
+  /* landing legs and skids */
+  ctx.strokeStyle=dark;ctx.lineWidth=2.6;for(const sgn of[-1,1]){line([x+sgn*7,y+5],[x+sgn*17,y+30]);line([x+sgn*17-8,y+30],[x+sgn*17+8,y+30]);}
+  /* body */
+  ctx.fillStyle=dark;rr(x-12,y-9,24,15,4);
+  ctx.fillStyle=col.panel;ctx.globalAlpha=.35;rr(x-9,y-7,18,3,1.5);ctx.globalAlpha=1;
+  ctx.fillStyle=col.bad;ctx.beginPath();ctx.arc(x+9,y+2,1.5,0,6.283);ctx.fill();
+  /* gimbal and LiDAR payload */
+  ctx.strokeStyle=dark;ctx.lineWidth=2;line([x,y+6],[x,y+12]);
+  ctx.fillStyle=dark;rr(x-8,y+11,16,15,3);ctx.fillStyle='#3fd07a';rr(x-5.5,y+13.5,11,7,1.5);
+  ctx.fillStyle=col.panel;ctx.globalAlpha=.7;rr(x-3,y+22,6,2.2,1);ctx.globalAlpha=1;
+  ctx.lineCap='butt';ctx.fillStyle=col.ink;ctx.font='600 12px "Instrument Sans",sans-serif';ctx.textAlign='center';ctx.fillText(label,x,y-26);ctx.restore();
+}
+function gateway(defl){const q=P3(lerp3(xyz(6,defl),xyz(10,defl),.35));
+  ctx.fillStyle=col.panel;ctx.strokeStyle=col.twin;ctx.lineWidth=2;ctx.fillRect(q[0]-7,q[1]-9,14,18);ctx.strokeRect(q[0]-7,q[1]-9,14,18);
+  line([q[0],q[1]-9],[q[0],q[1]-22]);ctx.lineWidth=1.5;
+  for(let k=0;k<2;k++){const f=(phase+k*.5)%1;ctx.globalAlpha=1-f;ctx.beginPath();ctx.arc(q[0],q[1]-22,5+f*12,-2.4,-0.74);ctx.stroke();}
+  ctx.globalAlpha=1;return [q[0],q[1]];}
+function callouts(items,side){if(!S.labels||W<640)return;
+  const sc=scl(),x=side>0?Math.min(W-190,W/2+sc*25):Math.max(190,W/2-sc*25);
+  items.sort((a,b)=>a.p[1]-b.p[1]);let y=-1e9;
+  ctx.font='500 12.5px "Instrument Sans",sans-serif';ctx.textAlign=side>0?'left':'right';
+  for(const it of items){y=Math.max(it.p[1],y+24);const c=it.c||col.muted;
+    ctx.strokeStyle=ctx.fillStyle=c;ctx.globalAlpha=.7;ctx.lineWidth=1;line(it.p,[x-side*6,y]);ctx.globalAlpha=1;
+    ctx.beginPath();ctx.arc(it.p[0],it.p[1],2.6,0,6.283);ctx.fill();
+    const w=ctx.measureText(it.t).width;ctx.fillStyle=col.panel;ctx.globalAlpha=.88;ctx.fillRect(side>0?x-3:x-w-3,y-10,w+6,19);ctx.globalAlpha=1;
+    ctx.fillStyle=it.c||col.ink;ctx.fillText(it.t,x,y+4);}}
+const ext=(pts,side)=>pts.slice().sort((a,b)=>side*(b[0]-a[0]))[0];
+function leftItems(defl){const D=sagNow(),pk=peak(defl);
+  return [{t:'Insulator string and conductor',p:ext(TT.tips.map(t=>{const v=xyz(t,defl);return proj(v[0],v[1],v[2]-3);}),-1)},
+    {t:'Concrete footing',p:ext([0,1,2,3].map(c=>proj(TT.nodes[c].x,TT.nodes[c].y,0)),-1)},
+    {t:'Marker balls on the shield wire',p:ext([-1,1].map(d=>spanPt(pk,0,106,D*.6,d,.3)),-1)},
+    {t:'Next tower on the line',p:ext([-1,1].map(d=>proj(0,d*SPANV,70)),-1)}];}
+function clrItem(){const D=sagNow(),k=ATT-D-DT[2];
+  return {t:(k<REQ?'Danger tree: only ':'Tree clearance: ')+k.toFixed(0)+' ft',p:proj(DT[0],DT[1],(ATT-D+DT[2])/2),c:k<REQ?col.bad:col.ok};}
+function labels2(P,defl){const D=sagNow();
+  callouts([{t:'Tower position and height',p:P[32],c:col.twin},{t:'Wire sag: '+D.toFixed(0)+' ft',p:proj(16,-46,ATT-D),c:col.twin},clrItem(),
+    {t:'Ground profile',p:proj(22,-30,0)}],1);
+  callouts(leftItems(defl),-1);}
+function labels3(P,mid,defl){
+  callouts([{t:'Works hardest: '+TT.members[RT.imax].name.split(',').slice(0,2).join(','),p:mid(RT.imax),c:col.ink},clrItem()],1);
+  callouts(leftItems(defl),-1);}
+function monitor(defl){
+  const D=sagNow(),sb=P3(legPoint(0,62,defl)),pk=peak(defl);
+  const tg=[0,2].map(k=>{const t=TT.tips[k];return spanPt(att(t,defl),TT.nodes[t].x,TT.nodes[t].z-5,D,1,.22);});
+  ctx.strokeStyle=col.twin;ctx.lineWidth=1;ctx.setLineDash([3,4]);ctx.globalAlpha=.7;for(const q of tg)line(sb,q);ctx.setLineDash([]);
+  for(const q of tg){ctx.globalAlpha=1-phase;ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(q[0],q[1],4+phase*9,0,6.283);ctx.stroke();}
+  ctx.globalAlpha=1;
+  const wq=weather(defl),gw=gateway(defl);
+  ctx.fillStyle=col.panel;ctx.strokeStyle=col.twin;ctx.lineWidth=2;ctx.fillRect(sb[0]-7,sb[1]-6,14,12);ctx.strokeRect(sb[0]-7,sb[1]-6,14,12);
+  ctx.fillStyle=col.twin;ctx.beginPath();ctx.arc(sb[0],sb[1],2.6,0,6.283);ctx.fill();
+  /* light pulses in the fiber inside the shield wire */
+  ctx.fillStyle=col.real;
+  for(const dir of[-1,1])for(let k=0;k<3;k++){const f=1-((phase+k/3)%1),q=spanPt(pk,0,106,D*.6,dir,f);ctx.globalAlpha=.95-f*.5;ctx.beginPath();ctx.arc(q[0],q[1],2.8,0,6.283);ctx.fill();}
+  ctx.globalAlpha=1;
+  [sb,wq,P3(pk)].forEach((q,i)=>{ctx.strokeStyle=ctx.fillStyle=col.twin;ctx.lineWidth=1;ctx.globalAlpha=.25;ctx.setLineDash([2,4]);line(q,gw);ctx.setLineDash([]);
+    const t=(phase*0.8+i*0.31)%1;ctx.globalAlpha=.9;ctx.beginPath();ctx.arc(q[0]+(gw[0]-q[0])*t,q[1]+(gw[1]-q[1])*t,2.4,0,6.283);ctx.fill();ctx.globalAlpha=1;});
+  callouts([{t:'Weather station: wind, sun, air temperature',p:wq,c:col.twin},
+    {t:'Fiber in the shield wire: feels ice and shaking',p:ext([-1,1].map(d=>spanPt(pk,0,106,D*.6,d,.45)),1),c:col.real},
+    {t:'Line sensor: watches the wire from the tower',p:sb,c:col.twin}],1);
+  callouts(leftItems(defl).concat([{t:'Uplink to the operations center',p:gw,c:col.twin}]),-1);
+}
+function flagsDraw(){const n=nFlags(),items=[];
+  FLAGS.slice(0,n).forEach(f=>{const q=P3(f.w),c=S.reviewed?(f.ok?col.bad:col.muted):col.real;
+    ctx.strokeStyle=c;ctx.lineWidth=2.2;if(S.reviewed&&!f.ok)ctx.setLineDash([4,4]);ctx.strokeRect(q[0]-12,q[1]-12,24,24);ctx.setLineDash([]);
+    items.push({t:(S.reviewed?(f.ok?'Confirmed: ':'False alarm: '):'Flag: ')+f.t.toLowerCase(),p:[q[0]+12,q[1]],c});});
+  callouts(items,1);callouts(leftItems(false),-1);}
+function streaks(){const V=wv();if(V<=0)return;const n=Math.min(26,Math.round(V/6));ctx.strokeStyle=col.muted;ctx.lineWidth=1.2;
+  for(let i=0;i<n;i++){const k=STK[i],s=((k[2]+wphase)%1)*90-45,L=3+V/14,ox=-TT.WY*k[0],oy=TT.WX*k[0];
+    ctx.globalAlpha=.34*Math.sin(Math.PI*(s+45)/90);line(proj(ox+TT.WX*s,oy+TT.WY*s,k[1]),proj(ox+TT.WX*(s+L),oy+TT.WY*(s+L),k[1]));}
+  ctx.globalAlpha=1;}
+let last=0;
+function frame(t){
+  const dt=Math.min(50,t-last);last=t;
+  if(PR)pmTick();
+  if(S.spin&&!drag)S.yaw+=dt*0.00016;
+  const w=wv();
+  if(!reduce){phase=(phase+dt/1500)%1;spinA+=dt*w*0.0004;wphase=(wphase+dt*w*0.000006)%1;}
+  if(S.flying){S.scan=Math.min(1,S.scan+dt/6500);if(S.scan>=1){S.flying=false;updateSay();}}
+  if(S.building){S.build=Math.min(1,S.build+dt/2600);if(S.build>=1)S.building=false;}
+  if(S.ramp){rampT+=dt;if(rampT>70){rampT=0;const r=S.ramp;setV(r.k,Math.min(r.to,S[r.k]+r.inc));if(S[r.k]>=r.to)S.ramp=null;}}
+  if(S.faulting){S.fault=Math.min(1,S.fault+dt/9000);drawChart();const b=gasAt(S.fault)>BAND;
+    if(b!==wasBad){wasBad=b;updatePill();updateSay();}
+    if(S.fault>=1){S.faulting=false;updateSay();}}
+  if(S.inspecting){const n0=nFlags();S.insp=Math.min(1,S.insp+dt/7000);if(nFlags()!==n0)updateFlags();
+    if(S.insp>=1){S.inspecting=false;S.inspected=true;updateFlags();updateSay();}}
+  draw();requestAnimationFrame(frame);
+}
+
+/* ---------- events ---------- */
+let drag=null;
+stage.addEventListener('pointerdown',e=>{if(e.target.closest('button,.ocard'))return;drag={x:e.clientX,y:S.yaw};stage.setPointerCapture(e.pointerId);stage.style.cursor='grabbing';});
+stage.addEventListener('pointerup',()=>{drag=null;stage.style.cursor='grab';});
+stage.addEventListener('pointermove',e=>{
+  if(drag){S.yaw=drag.y+(e.clientX-drag.x)*0.008;return;}
+  const tip=$('tip');if(S.step!==3){tip.style.display='none';S.hover=-1;return;}
+  const r=stage.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;let best=-1,bd=9;
+  for(const [i,a,b] of segs){const dx=b[0]-a[0],dy=b[1]-a[1],t=Math.max(0,Math.min(1,((x-a[0])*dx+(y-a[1])*dy)/(dx*dx+dy*dy||1)));
+    const d=Math.hypot(x-a[0]-t*dx,y-a[1]-t*dy);if(d<=bd){bd=d;best=i;}}
+  S.hover=best;
+  if(best<0){tip.style.display='none';return;}
+  const F=RT.force[best],cap=TT.capacity(best,1,F<0);
+  tip.innerHTML='<b></b><span></span>';tip.firstChild.textContent=TT.members[best].name;
+  tip.lastChild.textContent=Math.abs(F).toFixed(1)+' kip '+(F<0?'compression':'tension')+', capacity '+cap.toFixed(0)+' kip, '+Math.round(RT.util[best]*100)+'% used.';
+  tip.style.display='block';tip.style.left=Math.min(x+14,W-270)+'px';tip.style.top=Math.max(8,y-10)+'px';
+});
+stage.addEventListener('pointerleave',()=>{$('tip').style.display='none';S.hover=-1;});
+$('spin').onclick=()=>{S.spin=!S.spin;$('spin').textContent=S.spin?'Pause spin':'Spin';};
+$('spin').textContent=S.spin?'Pause spin':'Spin';
+$('lab').onclick=()=>{S.labels=!S.labels;$('lab').textContent=S.labels?'Hide labels':'Show labels';};
+document.querySelectorAll('.steps button').forEach(b=>b.onclick=()=>{if(S.phase!=='run'){S.phase='run';if(S.t0==null)S.t0=performance.now();showOver();}setStep(+b.dataset.step);});
+document.addEventListener('keydown',e=>{if(PR)return;if(e.target.matches('input,select,textarea')||!$('view-model').classList.contains('on'))return;
+  if(e.key==='ArrowRight')$('next').click();if(e.key==='ArrowLeft')$('back').click();});
+$('fly').onclick=()=>{S.flown=true;if(reduce)S.scan=1;else{S.scan=0;S.flying=true;}updateSay();};
+$('build').onclick=()=>{if(reduce){S.build=1;return;}S.build=0;S.building=true;};
+$('temp').oninput=e=>{S.ramp=null;S.Tc=+e.target.value;if(S.Tc>=170)S.heated=true;recompute();};
+$('wind').oninput=e=>{S.ramp=null;S.V=+e.target.value;recompute();};
+$('ice').oninput=e=>{S.ice=+e.target.value;recompute();};
+$('w4').oninput=e=>{S.W=+e.target.value;recompute();};
+$('air').oninput=e=>{S.air=+e.target.value;recompute();};
+$('equip').onclick=()=>{wasBad=false;if(reduce){S.fault=1;S.faulting=false;}else{S.fault=.5;S.faulting=true;}updateOps();updateSay();};
+$('inspect').onclick=()=>{S.reviewed=false;S.inspected=reduce;S.insp=reduce?1:0;S.inspecting=!reduce;updateFlags();updateSay();};
+$('review').onclick=()=>{S.reviewed=true;updateFlags();updateSay();};
+$('refs2').innerHTML=REFS.slice().sort((a,b)=>a.localeCompare(b)).map(r=>'<li>'+r.replace(/(https?:\/\/\S+)$/,'<a href="$1">$1</a>')+'</li>').join('');
+
+/* ---------- present mode (?present): stepped playthrough for the projector ----------
+   The model is already built, so it opens on 01 STORM, then 02 MONITOR, then 03 INSPECT (ending with the crew alert).
+   Each stage plays, then holds at its end until Space, Right arrow, Page Down or a click. Pressing early jumps to the next stage.
+   After 03 the same key sends 'lt-exit' to the deck. ?t=N (seconds on the old one-minute clock, 13 to 52) previews a moment.
+   Every number on screen is read from the truss solve (core.js) or the sag model above. */
+const PST=[0,13,28,42,52],PNAME=['MODEL','STORM','MONITOR','INSPECT'],GOLD='#F2A541';
+const PLINE=['',
+  'Load it with wind and ice. Find the member that works hardest.',
+  'Live wire temperature comes in. The hot wire sags toward the tree.',
+  'The drone checks both spots, then a crew gets the work order.'];
+const PV=90,PICE=0.5,PTC=200,PALERT=50.5;
+const clamp01=(a,b,x)=>Math.max(0,Math.min(1,(x-a)/(b-a))),ease=x=>x*x*(3-2*x);
+const shortName=m=>{const mb=TT.members[m],p=mb.name.split(', ');return TT.GROUPS[mb.g].label+', '+p[p.length-1];};
+const gapAt=T=>ATT-sagD(T,0)-DT[2];
+function pmGo(s,T){PR.cur=s;PR.t0=performance.now()-((T==null?PST[s]:T)-PST[s])*1000;}
+function pmNext(){if(PR.cur<3)pmGo(PR.cur+1);else if(parent!==window)parent.postMessage('lt-exit','*');}
+function pmInit(){
+  PR.storm=TT.analyze(ones,PV,PICE);PR.worst=PR.storm.imax;PR.pct=Math.round(PR.storm.umax*100);
+  PR.rate=Math.round(TT.rating(ones,PICE));PR.gap=gapAt(PTC);
+  const sk=+QS.get('t')||0;let s0=1;while(s0<3&&sk>=PST[s0+1])s0++;pmGo(s0,sk>=PST[s0]?sk:null);
+  $('pmBar').innerHTML=[1,2,3].map(i=>'<li><b>0'+i+' '+PNAME[i]+'</b><em></em><s><i></i></s></li>').join('')+
+    '<li class="pm-hint" id="pmHint"><kbd>Space</kbd><span>next</span></li>';
+  $('pmSum').innerHTML='';
+  /* the deck sends 'lt-present-restart' each time it opens the portal, and 'lt-next' when Space reaches it instead of this frame */
+  addEventListener('message',e=>{if(e.data==='lt-present-restart')pmGo(1);else if(e.data==='lt-next')pmNext();});
+  addEventListener('keydown',e=>{if(e.key===' '||e.key==='ArrowRight'||e.key==='PageDown'||e.key==='Enter'){e.preventDefault();if(!e.repeat)pmNext();}});
+  addEventListener('click',()=>pmNext());
+  try{const pp=parent!==window&&parent.document.getElementById('portal');
+    if(pp){let was=pp.classList.contains('open');new MutationObserver(()=>{const on=pp.classList.contains('open');if(on&&!was)pmGo(1);was=on;}).observe(pp,{attributes:true,attributeFilter:['class']});}
+  }catch(e){}
+}
+function pmTick(){
+  const s=PR.cur,T=Math.min(PST[s]+(performance.now()-PR.t0)/1000,PST[s+1]);
+  S.yaw=0.5+T*0.012;
+  let step=2,V=0,ice=0,Tc=60;
+  if(s===1){step=3;V=Math.round(PV*ease(clamp01(14,20.5,T)));ice=Math.round(PICE*4*ease(clamp01(21.5,24.5,T)))/4;}
+  else if(s===2)Tc=Math.round((60+(PTC-60)*ease(clamp01(29.5,38.5,T)))/2)*2;
+  else{step=5;Tc=PTC;}
+  const fresh=PR.stage!==s;
+  S.step=step;S.build=1;S.Tc=Tc;
+  if(fresh||V!==S.V||ice!==S.ice){S.V=V;S.ice=ice;RT=TT.analyze(ones,step===3?V:0,step===3?ice:0);}
+  PR.stage=s;PR.T=T;pmUI(T,s,fresh);
+}
+let pmKey='',pmWait=null;
+function pmUI(T,s,fresh){
+  if(fresh){$('pmTop').style.opacity=1;$('pmNum').textContent='0'+s;$('pmKick').textContent=PNAME[s];$('pmLine').textContent=PLINE[s];
+    $('pmSum').classList.remove('on');
+    const SW=['',['PLS-TOWER','Puts wind and ice on every member of the tower'],['PLS-CADD','Works out the sag and clearance of every span']][s];
+    $('pmSw').innerHTML=SW?'<small>Software utilities use</small><div class="pm-sw-row"><img src="photos/bentley.png" alt="Bentley"><b>'+SW[0]+'</b></div><span>'+SW[1]+'</span><em>Industry standard. Shown here simplified.</em>':'';}
+  const wait=T>=PST[s+1]-0.05,hk=wait+'|'+s;
+  if(hk!==pmWait){pmWait=hk;const h=$('pmHint');h.classList.toggle('wait',wait);h.querySelector('span').textContent=s===3?'back to the talk':'next';}
+  [...$('pmBar').children].slice(0,3).forEach((li,k)=>{const i=k+1,f=i<s?1:i>s?0:clamp01(PST[i],PST[i+1],T);
+    li.className=i<s?'done':i===s?'cur':'';li.querySelector('s i').style.width=(f*100).toFixed(1)+'%';
+    li.querySelector('em').textContent=i<s?['',PR.pct+'% worst',PR.gap.toFixed(0)+' ft gap'][i]:'';});
+  const r=(l,v,t,c,m)=>'<div class="pm-r '+(c||'')+'"><small>'+l+'</small><b'+(m?' class="mid"':'')+'>'+v+'</b>'+(t?'<span>'+t+'</span>':'')+'</div>';
+  let h='';
+  if(s===1){const u=Math.round(RT.umax*100),hot=u>=75;
+    h=r('WIND',S.V+' mph')+r('ICE',S.ice+' in','on wires and steel')+
+      r('WORST MEMBER',u+'%',S.V?shortName(RT.imax):'no load yet',hot?'bad':'')+
+      (T>=25.5?r('REACHES CAPACITY AT',PR.rate+' mph','with '+PICE+' in of ice'):'')+
+      '<div class="pm-r"><small>SHARE OF CAPACITY</small><div class="pm-ramp"></div><div class="pm-rl"><span>0%</span><span>100%</span></div></div>';}
+  else if(s===2){const g=gapAt(S.Tc),bad=g<REQ;
+    h=r('WIRE TEMPERATURE',S.Tc+'°F','live reading')+r('SAG',sagD(S.Tc,0).toFixed(1)+' ft','at mid-span')+
+      r('GAP TO TREE',g.toFixed(1)+' ft',bad?'Under '+REQ+' ft: danger tree':'Needs '+REQ+' ft',bad?'bad':'ok');}
+  else if(s===3){const go=(n,b,t,on)=>on?'<div class="pm-go"><i>'+n+'</i><b>'+b+'</b><span>'+t+'</span></div>':'';
+    h='<div class="pm-r"><small>DRONE GOES TO</small></div>'+go(1,'Hot wire over the tree',PR.gap.toFixed(0)+' ft gap, needs '+REQ+' ft',T>=43)+
+      go(2,shortName(PR.worst),PR.pct+'% of capacity in the storm',T>=47.5)+
+      (T>=PALERT?'<div class="pm-alert"><small>ALERT SENT</small><b>Work order to the line crew</b><span>1. Trim the danger tree</span><span>2. Check '+shortName(PR.worst).replace(/^./,c=>c.toLowerCase())+'</span></div>':'');}
+  if(h!==pmKey){pmKey=h;$('pmRead').innerHTML=h;}
+}
+function bigTag(p,txt,c,dx,dy){const x=p[0]+dx,y=p[1]+dy;if(c===GOLD&&document.documentElement.dataset.theme==='pm')c='#C46F0E';
+  ctx.strokeStyle=ctx.fillStyle=c;ctx.lineWidth=2.5;line(p,[x,y]);ctx.beginPath();ctx.arc(p[0],p[1],6,0,6.283);ctx.fill();
+  ctx.font='600 18px "IBM Plex Sans","Avenir Next",sans-serif';const w=ctx.measureText(txt).width,bx=dx<0?x-w-20:x;
+  ctx.fillStyle=document.documentElement.dataset.theme==='pm'?'rgba(252,249,243,.96)':'rgba(24,20,17,.92)';ctx.beginPath();ctx.roundRect(bx,y-17,w+20,34,9);ctx.fill();ctx.lineWidth=2.5;ctx.stroke();
+  ctx.fillStyle=c;ctx.textAlign='left';ctx.textBaseline='middle';ctx.fillText(txt,bx+10,y+1);ctx.textBaseline='alphabetic';}
+function ring(q,r,c){ctx.strokeStyle=c;ctx.lineWidth=3;ctx.strokeRect(q[0]-r,q[1]-r,2*r,2*r);}
+function pmDraw(P,mid,defl){
+  const s=PR.stage,T=PR.T;
+  if(s===1&&S.V>0&&T>=17){const m=RT.imax,u=Math.round(RT.umax*100);
+    bigTag(mid(m),'Worst: '+u+'%',u>=75?col.bad:'#e09a1a',-190,-60);}
+  if(s===2){
+    /* line sensor on the tower watching the conductor, then the clearance check to the tree */
+    const D=sagNow(),sb=P3(legPoint(0,62,false));
+    const tg=[0,2].map(k=>{const t=TT.tips[k];return spanPt(att(t,false),TT.nodes[t].x,TT.nodes[t].z-5,D,1,.22);});
+    ctx.strokeStyle=col.twin;ctx.lineWidth=1.5;ctx.setLineDash([4,5]);for(const q of tg)line(sb,q);ctx.setLineDash([]);
+    for(const q of tg){ctx.globalAlpha=1-phase;ctx.beginPath();ctx.arc(q[0],q[1],5+phase*12,0,6.283);ctx.stroke();}ctx.globalAlpha=1;
+    ctx.fillStyle=col.panel;ctx.lineWidth=2.5;ctx.fillRect(sb[0]-10,sb[1]-8,20,16);ctx.strokeRect(sb[0]-10,sb[1]-8,20,16);
+    const c=clearance();const g=clr();
+    bigTag(sb,'Line sensor',col.twin,-200,-70);
+    if(T>=29.5)bigTag(c,'Gap '+g.toFixed(0)+' ft',g<REQ?col.bad:col.ok,-150,70);}
+  if(s>=3){
+    const mb=TT.members[PR.worst],a=P[mb.a],b=P[mb.b];ctx.strokeStyle=col.bad;ctx.lineWidth=7;ctx.lineCap='round';line(a,b);
+    const D=sagNow(),tq=proj(DT[0],DT[1],(ATT-D+DT[2])/2),mq=mid(PR.worst);
+    clearance();
+    if(s===3){
+      if(T>=43){ring(tq,34,GOLD);bigTag([tq[0]-34,tq[1]],'1',GOLD,-90,0);}
+      if(T>=47.5){ring(mq,30,GOLD);bigTag([mq[0]-30,mq[1]],'2',GOLD,-90,0);}
+      /* drone: start above the line, go to the hot wire over the tree, then to the worst member */
+      const m0=TT.nodes[mb.a],m1=TT.nodes[mb.b],A=[-40,-30,120],
+        B=[(m0.x+m1.x)/2+9,(m0.y+m1.y)/2-9,(m0.z+m1.z)/2+16],C=[DT[0]+12,DT[1]-6,ATT-D+12];
+      const k1=ease(clamp01(42.3,45.5,T)),k2=ease(clamp01(46,49.5,T));
+      const w=k2>0?lerp3(C,B,k2):lerp3(A,C,k1),d=P3(w),on=(T>=45.5&&T<46.5)||T>=49.5;
+      drawDrone(d,[P3([w[0]-9,w[1]+9,w[2]-6]),P3([w[0]-9,w[1]+9,w[2]-22])],on,'');}
+  }
+}
+if(PR)pmInit();
+
+/* ---------- plan sketch ---------- */
+function sketch(){
+  const yaw=0.55,c=Math.cos(yaw),s=Math.sin(yaw),sc=2.9;
+  const pr=(n,ox)=>{const p=TT.nodes[n];return [ox+(p.x*c-p.y*s)*sc,372-(p.z*CP+(p.x*s+p.y*c)*SP)*sc];};
+  const tower=(ox,dots)=>TT.members.map(mb=>{const a=pr(mb.a,ox),b=pr(mb.b,ox),leg=mb.g[0]==='l';
+    return '<line x1="'+a[0].toFixed(1)+'" y1="'+a[1].toFixed(1)+'" x2="'+b[0].toFixed(1)+'" y2="'+b[1].toFixed(1)+'" stroke-width="'+(dots?2.2:leg?2.4:1.2)+'"'+(dots?' stroke-dasharray="0.1 4.5" stroke-linecap="round"':'')+'/>';}).join('');
+  const wires=(ox,dash)=>TT.tips.map(t=>{const p=pr(t,ox);return '<path d="M'+(p[0]-95)+' '+(p[1]+18)+'Q'+(p[0]-45)+' '+(p[1]+34)+' '+p[0].toFixed(1)+' '+(p[1]+14).toFixed(1)+'Q'+(p[0]+45)+' '+(p[1]+34)+' '+(p[0]+95)+' '+(p[1]+18)+'" fill="none" stroke-width="1.2"'+(dash?' stroke-dasharray="1 4" stroke-linecap="round"':'')+'/>';}).join('');
+  const treeS=(x,col)=>'<path d="M'+x+' 378V362M'+(x-11)+' 364L'+x+' 318L'+(x+11)+' 364Z" fill="'+col+'" stroke="'+col+'" stroke-width="1.5" opacity=".8"/>';
+  const tag=(x,y,l)=>'<g><circle cx="'+x+'" cy="'+y+'" r="11" fill="currentColor"/><text x="'+x+'" y="'+(y+4.5)+'" text-anchor="middle" font-size="13" font-weight="600" fill="var(--bg)" font-family="IBM Plex Mono,monospace">'+l+'</text></g>';
+  const arrow=(x1,y,x2,label)=>'<line x1="'+x1+'" y1="'+y+'" x2="'+x2+'" y2="'+y+'" stroke="currentColor" stroke-width="1.6" marker-end="url(#ah)"/><text x="'+((x1+x2)/2)+'" y="'+(y-8)+'" text-anchor="middle" font-size="12.5">'+label+'</text>';
+  const ctl=(y,t,l)=>'<rect x="742" y="'+y+'" width="176" height="46" rx="6" fill="none" stroke="currentColor" stroke-width="1.2"/><text x="754" y="'+(y+19)+'" font-size="13" font-weight="600">'+t+'</text><text x="754" y="'+(y+36)+'" font-size="11.5" opacity=".75">'+l+'</text>';
+  $('sketch').innerHTML='<svg viewBox="0 0 940 420" width="940" role="img" aria-label="Concept sketch: an aircraft scans the real line into a point cloud, which becomes a 3D line twin. Sensor readings and inspection photos keep it current. Controls set the weather and show what the twin reports." font-family="Instrument Sans,sans-serif" fill="currentColor">'+
+   '<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>'+
+   '<text x="170" y="24" text-anchor="middle" font-size="15" font-weight="600" fill="var(--real)">REAL LINE (in the field)</text>'+
+   '<text x="560" y="24" text-anchor="middle" font-size="15" font-weight="600" fill="var(--twin)">LINE TWIN (on screen)</text>'+
+   '<line x1="40" y1="378" x2="290" y2="378" stroke="currentColor" stroke-width="1" opacity=".5"/><line x1="440" y1="378" x2="690" y2="378" stroke="currentColor" stroke-width="1" opacity=".5"/>'+
+   '<g stroke="var(--real)">'+tower(170,true)+wires(170,true)+'</g><g stroke="var(--twin)">'+tower(560,false)+wires(560,false)+'</g>'+treeS(262,'var(--real)')+treeS(652,'var(--twin)')+
+   '<g stroke="currentColor" stroke-width="2" fill="none"><line x1="52" y1="70" x2="84" y2="70"/><ellipse cx="54" cy="66" rx="9" ry="2.5"/><ellipse cx="82" cy="66" rx="9" ry="2.5"/><rect x="62" y="68" width="12" height="8" fill="currentColor"/></g>'+
+   '<path d="M70 78L140 120M70 78L120 200" stroke="var(--real)" stroke-width="1" opacity=".6" fill="none"/>'+
+   '<rect x="548" y="196" width="12" height="10" fill="var(--panel)" stroke="var(--twin)" stroke-width="2"/>'+
+   arrow(300,150,438,'scan: point cloud')+arrow(300,230,438,'sensor readings')+arrow(300,310,438,'inspection photos')+
+   arrow(742,83,690,'')+arrow(742,145,690,'')+arrow(690,283,742,'')+arrow(690,345,742,'')+
+   ctl(60,'Wire temperature','sag and tree clearance')+ctl(122,'Wind and ice','storm test on the tower')+ctl(260,'Live rating and chart','what monitoring reports')+ctl(322,'Flags and review','what inspection finds')+
+   tag(236,250,'A')+tag(40,48,'B')+tag(118,330,'C')+tag(630,250,'D')+tag(926,91,'E')+tag(926,260,'F')+tag(926,322,'G')+tag(560,404,'H')+
+   '<text x="576" y="408" font-size="12">fact card under the model: who does this today</text>'+
+   '</svg>';
+}
+
+/* ---------- routing ---------- */
+function route(){const v=location.hash==='#plan'?'plan':location.hash==='#talk'?'talk':'model';
+  for(const k of['model','plan','talk']){$('view-'+k).classList.toggle('on',k===v);const a=$('nav-'+k);v===k?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current');}
+  if(v==='model')resize();}
+addEventListener('hashchange',route);
+
+readColors();sketch();route();resize();RT=TT.analyze(ones,0,0);rate=0;setStep(1);showOver();requestAnimationFrame(frame);
+})();
+</script>
+<script>/* embed hook for the 3D Tour deck */
+(function(){const q=new URLSearchParams(location.search);if(!q.has('embed'))return;
+ const st=q.get('step');if(st&&!q.has('present')){const b=document.querySelector('[data-step="'+st+'"]');if(b)setTimeout(()=>b.click(),60);}
+ addEventListener('keydown',e=>{const lb=document.getElementById('lb');if(e.key==='Escape'&&(!lb||lb.hidden)){parent.postMessage('lt-exit','*');}});
+})();</script>
+</body>
+</html>
